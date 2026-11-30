@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 300" width="1280" height="300" role="img" aria-label="SC Companion. Your second screen. Your second cockpit.">
+  <defs>
+    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#63e4dd" opacity="0.035"/>
+    </pattern>
+    <radialGradient id="glow" cx="0.82" cy="0.5" r="0.45">
+      <stop offset="0" stop-color="#63e4dd" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#63e4dd" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- panel with bevelled corners, as in the app -->
+  <path d="M24 2 H1278 V276 L1256 298 H2 V24 Z" fill="#031014"/>
+  <path d="M24 2 H1278 V276 L1256 298 H2 V24 Z" fill="url(#scan)"/>
+  <path d="M24 2 H1278 V276 L1256 298 H2 V24 Z" fill="url(#glow)"/>
+  <path d="M24 2 H1278 V276 L1256 298 H2 V24 Z" fill="none" stroke="#23707a" stroke-width="2"/>
+
+  <!-- radar, like the waiting screen -->
+  <g transform="translate(1050 150)" fill="none" stroke="#23707a" stroke-width="1.5">
+    <circle r="112"/>
+    <circle r="76" opacity="0.7"/>
+    <circle r="40" opacity="0.5"/>
+    <path d="M-124 0 H124 M0 -124 V124" opacity="0.4"/>
+    <path d="M0 0 L79 -79 A112 112 0 0 1 112 0 Z" fill="#63e4dd" fill-opacity="0.08" stroke="none"/>
+    <path d="M0 0 L79 -79" stroke="#63e4dd" stroke-width="2"/>
+    <circle cx="46" cy="-58" r="4" fill="#63e4dd" stroke="none"/>
+    <circle cx="-62" cy="30" r="3" fill="#f2c23b" stroke="none"/>
+  </g>
+
+  <!-- title -->
+  <text x="78" y="128" fill="#63e4dd" font-family="Oxanium, 'Chakra Petch', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="10">SC COMPANION</text>
+  <rect x="80" y="152" width="64" height="3" fill="#f2c23b"/>
+  <text x="78" y="200" fill="#c4f4f0" font-family="Oxanium, 'Chakra Petch', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="500" letter-spacing="3">Your second screen. Your second cockpit.</text>
+  <text x="80" y="242" fill="#5f9c9e" font-family="Oxanium, 'Chakra Petch', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" letter-spacing="4">LIVE TELEMETRY · ALERTS · SESSION LOG · RAM WATCH</text>
+</svg>

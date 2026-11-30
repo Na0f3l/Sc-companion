@@ -1,97 +1,179 @@
-# SC Companion
+<p align="center">
+  <img src="docs/banner.svg" alt="SC Companion. Your second screen. Your second cockpit." width="100%">
+</p>
 
-A lightweight companion screen for Star Citizen, for a second monitor, a tablet or your phone.
+<p align="center">
+  <b>Live telemetry. Clear alerts. Session analytics.<br>Your journey through the Verse, logged.</b>
+</p>
 
-![Ship screen](docs/ship.png)
+<p align="center">
+  <a href="https://github.com/Na0f3l/Sc-companion/releases"><img alt="Latest test build" src="https://img.shields.io/github/v/release/Na0f3l/Sc-companion?include_prereleases&label=test%20build&color=63e4dd&labelColor=06191f"></a>
+  <img alt="Windows x64" src="https://img.shields.io/badge/platform-Windows%20x64-63e4dd?labelColor=06191f">
+  <img alt="Star Citizen LIVE 4.10" src="https://img.shields.io/badge/Star%20Citizen-LIVE%204.10-63e4dd?labelColor=06191f">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/Na0f3l/Sc-companion?color=63e4dd&labelColor=06191f"></a>
+</p>
 
-| Character screen | Full-screen alert |
+<p align="center">
+  <a href="https://github.com/Na0f3l/Sc-companion/releases"><b>⬇ Download for Windows</b></a>
+  &nbsp;·&nbsp; <a href="#getting-started">Getting started</a>
+  &nbsp;·&nbsp; <a href="#try-it-without-the-game">Try the preview</a>
+</p>
+
+SC Companion turns a second monitor, a tablet or your phone into an extra cockpit display for Star Citizen. Flight data, fuel, warning lights, your character's vitals and injuries, all live, all in one place. When something goes wrong, it tells you, loud and clear, with a different sound for each kind of trouble. And every session you play is saved, so you can look back at what happened, what you earned, and what the game did to your RAM.
+
+It only reads. It never touches the game, its files or its memory, and your data stays on your PC.
+
+![SC Companion ship screen](docs/ship.png)
+
+<sub>Screenshots taken in preview mode, with sample data.</sub>
+
+---
+
+## The story so far
+
+I built a second-screen cockpit for Star Citizen because the game kept eating my RAM. Things got slightly out of hand.
+
+It started as a PowerShell script that watched the game's memory and shouted when it climbed too fast. Then I found out the game can stream live telemetry. A memory graph became a HUD, the HUD grew alerts, the alerts grew sounds, and somewhere along the way it started keeping a logbook of every session. Now it's the screen I keep next to the game, and I'm sharing it with my org and anyone else who wants one.
+
+---
+
+## Your personal cockpit display
+
+Two screens that follow the game on their own: **Ship** when you're at the controls, **Player** when you're on foot. In Arena Commander, the whole interface switches to red.
+
+**Ship**
+- **Flight**: speed and boost as HUD bars, heading tape, radar altitude, vertical speed, time to impact, NAV/SCM mode, decoys and noise.
+- **Propulsion**: hydrogen fuel and current G-load.
+- **Warning lights**: power, weapons, thrusters, shields, cooling, quantum, radar, proximity, hit and missile, mirrored from your ship.
+- **Diagnostics**: every component category, powered or not, with your weapons ready count.
+- **Ship sheet**: click the ship name for its specs (speeds, acceleration in G, fuel, dimensions, cargo, hull…), or look up any other ship.
+
+**Player**
+- **Health**: health, hunger, thirst, body temperature, heart rate and oxygen.
+- **Medical**: an X-ray of your body showing each injury, its location and its tier.
+- **Environment**: gravity, atmosphere, pressure, temperature and radiation around you.
+- **Account**: your aUEC balance.
+
+**On any screen.** It runs in a browser, so it works on a second monitor, a tablet or a phone on the same Wi-Fi. Scan a QR code and you're in. Small screens get a scaled-down version of the same layout, and a *Keep screen on* option stops your phone from going to sleep.
+
+| Player screen | Full-screen alert |
 | --- | --- |
-| ![Character screen](docs/player.png) | ![Crash imminent alert](docs/ship-alert.png) |
+| ![Player screen](docs/player.png) | ![Crash imminent alert](docs/ship-alert.png) |
 
-<sub>Screenshots taken in preview mode (sample data).</sub>
+<!-- TODO: add docs/mobile.jpg (phone in landscape, next to the game) -->
 
-- **Live HUD** from the game's local telemetry: character vitals, ship flight data, warning lights, and full-screen alerts with sound.
-- **Memory watch**: Star Citizen's RAM, system memory, CPU and GPU, plus memory-leak detection.
-- **Game.log events**: injuries, deaths, kills, contracts, server changes, and a timeline under the RAM chart.
-- **Session recording**: each play session is saved with its memory curve and events, so you can review it later.
-- **Ship sheets**: speeds, acceleration, fuel and more for any ship.
-- **Something to do while it loads**: a small decoupled-flight rock-breaking game plays in the background of the waiting screen. Arrows or WASD to fly, Shift to boost, Space to fire. PC only for now (not on phones and tablets). Add `?rocks` to the address to play it during a game session too.
+---
 
-Read-only. It never touches the game, its files or its memory, and your data stays on your PC.
+## Know when things go wrong
 
-> **Telemetry and Star Citizen 5.0.** The live HUD needs the game's telemetry stream. It works on LIVE 4.10, but the 5.0 PTU currently doesn't send telemetry. SC Companion detects this and shows *No telemetry* instead of an endless *Loading*. Memory watch, Game.log events, session recording and ship sheets keep working. The HUD will come back on its own if the game turns telemetry on again.
+You can't watch your HUD all the time, and you don't have to. When something happens, the whole screen flashes with a short message in **amber** (heads up), **red** (act now) or **green** (all clear), and a sound plays. Locks, component damage and the rest each have their own sound, so after a while you know what's going on without even looking.
 
-## Install
+| | Alerts |
+| --- | --- |
+| **Flight** | Crash imminent · Descent too fast · Pull up · Collision imminent · Collision risk |
+| **Threats** | Radar lock · Radar unlocked · Missile lock · Missile incoming |
+| **Ship damage** | Power plant, thrusters, weapons, coolers or shields damaged / critical · Hit flash |
+| **Survival** | Critical health · Dehydrated · Starving · Body temperature too high / too low |
+| **Memory** | RAM leak detected · Memory high / critical · Game RAM high |
 
-1. Download `SC-Companion-<version>-win-x64.zip` from the [Releases](https://github.com/Na0f3l/Sc-companion/releases) page.
-2. Extract it anywhere, for example to `Documents\SC Companion`. Nothing else is needed: Node.js comes with it.
-3. Double-click **`SC Companion.exe`**. The service starts in the background and the companion screen opens in your browser.
+Crash warnings take your ship into account: they compare your descent rate with how hard *that* ship can actually brake, using community-measured acceleration data. Every alert, and its sound, can be turned on or off from the menu, and **Menu › Test alerts** lets you hear them all before you fly.
 
-An SC Companion icon appears next to the clock. Double-click it to open the screen. Right-click it for Sessions, Mobile connect or **Quit**. For a desktop shortcut, right-click `SC Companion.exe` › *Send to* › *Desktop (create shortcut)*.
+<!-- TODO: add docs/alerts.gif (a few alerts in a row: radar lock, component damaged, crash imminent) -->
 
-**Game telemetry.** The live HUD needs the game's telemetry, which is off by default. If it's off, the companion screen shows an **Enable game telemetry** button. It sets `GRPC_CLIENT_SERVER_ENABLED=true` for your Windows account, no admin rights needed. Then quit the RSI Launcher from its icon next to the clock and start it again. The screen tells you when a restart is still needed.
+---
 
-**First launch warnings.** The download isn't code-signed, so Windows may show *Windows protected your PC*: click *More info* › *Run anyway*. Some antivirus programs may also warn about it. If Windows Firewall asks about Node.js, allow **Private networks**: you only need that to use the screen on your phone.
+## Every session tells a story
 
-### On your phone or tablet
+Each time you play, SC Companion keeps a logbook. Open **Sessions** afterwards and you get an after-action report:
 
-Open **Menu › Mobile connect** on the PC and scan the QR code. The phone must be on the same Wi-Fi network. The code holds a private key, so only devices that scanned it can open the screen. The phone remembers it afterwards. *Having issues?* in that window covers firewall and network settings.
+- **Duration**, peak game RAM and peak Windows memory.
+- **K/D ratio**, overall and against players only.
+- **Money**: net change of your balance, with total earned and total spent.
+- **Contracts**: completed, failed and abandoned.
+- **Timeline** of everything that happened: deaths, kills, injuries, contracts, server changes, memory leaks.
+- **Memory chart** with every event pinned on it. Click an event and the chart jumps to that moment, so you can see what the game was doing when your RAM took off.
 
-### Game folder
+The last five sessions are kept automatically. Star the ones you want to keep forever.
 
-SC Companion finds the game on its own. It uses the folder of the running `StarCitizen.exe` (LIVE, PTU, any drive), otherwise the last launch recorded by the RSI Launcher, otherwise the default install folder. To set it yourself, use **Menu › Game folder › Choose…** and pick `StarCitizen.exe` or `Game.log`. **Auto** goes back to detection.
+<!-- TODO: add docs/sessions.png (Sessions panel with a real session: tiles, chart and event list) -->
+
+---
+
+## Catch memory leaks before it's too late
+
+This is where it all started. A strip at the bottom of every screen shows Star Citizen's RAM and how fast it's growing, with system memory, CPU and GPU next to it. Expand it for the last few minutes as a chart, with game events marked underneath.
+
+If the game's memory keeps climbing fast for too long, you get a **RAM leak detected** alert while there's still time to save your progress, park your ship or restart on your own terms, before Windows runs out and the game crashes. The leak threshold and the memory warning levels are adjustable.
+
+It's built to stay out of the way. The background service is a small Node process: measured on my PC, it uses about 60 MB of memory and around 1 % of one CPU core. It sends only the values that changed, and stops sending when no screen is open.
+
+---
+
+## Loading screens don't have to be boring
+
+While you sit in the main menu or wait for the Verse to load, the waiting screen has a little secret: a decoupled-flight rock-breaking game in the background. No friction, inertia only, just like the real thing. It plays itself until you touch a key.
+
+**Arrows** or **WASD** to fly, **Shift** to boost, **Space** to fire. Your best score is saved. PC only for now.
+
+<!-- TODO: add docs/minigame.gif (waiting screen with the rock game being played) -->
+
+---
+
+## Getting started
+
+### 1. Download
+
+Get `SC-Companion-<version>-win-x64.zip` from the [Releases page](https://github.com/Na0f3l/Sc-companion/releases). Current versions are **test builds**: everything works, but expect rough edges, and feedback is welcome.
+
+Extract it anywhere, for example to `Documents\SC Companion`. Nothing to install: Node.js is included.
+
+### 2. Launch
+
+Double-click **`SC Companion.exe`**. The companion screen opens in your browser, and an SC Companion icon appears next to the clock. Double-click it to bring the screen back, right-click it for Sessions, Mobile connect or **Quit**.
+
+For a desktop shortcut: right-click `SC Companion.exe` › *Send to* › *Desktop (create shortcut)*.
+
+> **First launch warnings.** The download isn't code-signed yet, so Windows may show *Windows protected your PC*: click *More info* › *Run anyway*. Some antivirus programs may also warn about it. If Windows Firewall asks about Node.js, allow **Private networks** (only needed for phones and tablets).
+
+### 3. Connect to Star Citizen
+
+The live screens need the game's telemetry, which is off by default. The waiting screen shows an **Enable game telemetry** button: one click, no admin rights needed. Then quit the RSI Launcher from its icon next to the clock and start it again. The screen tells you if a restart is still needed.
+
+SC Companion finds the game on its own (LIVE, PTU, any drive). To pick it yourself, use **Menu › Game folder › Choose…**.
+
+### 4. Add your phone or tablet
+
+On the PC, open **Mobile connect** (phone icon at the top) and scan the QR code. The device must be on the same Wi-Fi. The code holds a private key, so only devices that scanned it can open the screen, and they remember it afterwards. *Having issues?* in that window covers firewall and network settings.
+
+### Try it without the game
+
+Click **Preview mode** on the waiting screen to explore both screens with sample data. Handy to see what it looks like before your next session, or to show it to a friend.
+
+### Compatibility and known limits
+
+- **Windows 64-bit only.** Phones and tablets connect through their browser.
+- **Live screens work on Star Citizen LIVE 4.10.** At the time of writing, the 5.0 PTU doesn't send telemetry: SC Companion shows *No telemetry* instead of the live screens, and the live screens come back on their own if the game turns it on again. Memory watch, session logging and ship sheets keep working either way.
+- **What the game doesn't send, SC Companion can't show.** Quantum fuel, hull, shields and drug levels aren't in the telemetry today. Their spots are marked *coming soon* and will light up if the game starts sending them.
+- The mini-game is PC only (no touch controls yet).
 
 ### Your data
 
-Sessions, settings and updated ship data are kept in `%LOCALAPPDATA%\SC Companion`, along with the service log (`service.log`). To uninstall, quit SC Companion from its icon, then delete its folder and that one.
+Sessions, settings and updated ship data are kept in `%LOCALAPPDATA%\SC Companion`, along with the service log (`service.log`). Nothing is sent anywhere. To uninstall, quit SC Companion from its icon, then delete its folder and that one.
 
-## Development
+---
 
-Requires Node 24 (TypeScript runs natively, no build step for the service).
+## For developers
 
-| Folder | Role |
-|---|---|
-| `service/` | Node service: reads the game's gRPC telemetry (read-only) or replays a capture, reads Game.log, measures memory / CPU / GPU, records sessions, and serves the interface. Pushes changes to the screens over WebSocket (5 Hz max, only changed values, fully paused when no screen is connected). |
-| `interface/` | Vue 3 + Vite + TypeScript + SCSS: HUD-style screens (flight, character), full-screen alerts with sound. |
-| `scripts/` | `release.mjs`: builds the portable zip. |
-| `launcher/` | `Launcher.cs`: source of `SC Companion.exe`. |
-| `telemetrie/` | Tools: probe, fake server, raw capture of unknown fields. |
-| `memoire/` | Standalone PowerShell memory / CPU / GPU tracker with leak detection (not in the release). |
-
-```
-cd interface && npm install && npm run build   # after every interface change
-cd service   && npm install && node src/index.ts  # then open http://localhost:2950
-```
-
-The release script also puts a copy of `SC Companion.exe` at the repository root (ignored by Git). There it starts the service with the installed Node, since there's no bundled `node\node.exe`. Launcher options: `--port <n>`, `--no-browser`; any other arguments go to the service. `Lancer.vbs` does the same, but VBScript is being removed from Windows. `npm run dev` in `interface/` is only for development: in normal use the service serves the built interface itself (Vite would cost ~500 MB).
-
-Service options: `--game-dir <folder>` (forces the game folder), `--port <n>`, `--replay ../telemetrie/captures` (replays captures), `--no-tray`. Start it with `node` directly rather than `npm run`, because npm keeps a ~60 MB parent process alive.
-
-**Release:** set the version in `interface/package.json`, then run `node scripts/release.mjs`. It produces `release/SC-Companion-<version>-win-x64.zip`. The zip contains the launcher `SC Companion.exe` (`launcher/Launcher.cs`, compiled with the C# compiler that ships with Windows), the official Node.js for the current version (checksum verified) with its license, the service with production dependencies only, the built interface, README and LICENSE.
-
-**Telemetry schema:** not included and not downloaded. The service extracts it from the installed game (`Bin64\StarCitizen.exe` embeds its protobuf descriptors), once per game version, and caches it in `%LOCALAPPDATA%\SC Companion`, so it always matches the installed version. As a fallback, it uses `telemetrie/proto/sc_telemetry.proto` if present (for example from the community project [Sokren/sc-telemetry-deck](https://github.com/Sokren/sc-telemetry-deck)), only when the executable can't be read.
-
-**Mobile access:** the PC always has access. Other devices need the key from the Mobile connect QR code (`?k=…`), which is then kept in a cookie (`service/src/access.ts`). It's deliberately light protection: the service can't control the game and knows no credentials.
-
-Measured footprint: ~59 MB private memory, ~1 % of one CPU core, ~0.3 KB/s per screen.
-
-### What the game sends (LIVE 4.10)
-
-**Received:** health, hunger, thirst, temperature, heart rate, O₂, environment, balance, speed, H-fuel, boost, G (total), radar altitude, heading, vertical speed, warning lights, landing gear, IFCS, power, weapons, countermeasures.
-
-**In the schema but never sent:** Q-fuel, hull, shields, flight mode, events, force feedback. No motion vectors either, so there's no reverse, drift or per-axis G. After a game update, you can check this with `npm run raw` in `telemetrie/`.
+Building from source, project layout, release process and what the game's telemetry actually contains: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Credits
 
-Alert sounds (`interface/public/sounds/`):
+- **Telemetry schema**: pioneering work by Sokren, [sc-telemetry-deck](https://github.com/Sokren/sc-telemetry-deck). SC Companion reads the schema from your own game install.
+- **Ship data**: names, speeds, rotation and fuel from the [Star Citizen Wiki API](https://api.star-citizen.wiki); acceleration in G measured in game by the [SPViewer](https://www.spviewer.eu) community.
+- **Alert sounds** (`interface/public/sounds/`): red alert, "warning" by **Lyubomir Ikonomov** ([Freesound 787777](https://freesound.org/s/787777/)), free to use; amber alert, "Mechanical gas release alert" ([Mixkit](https://mixkit.co/)).
+- **Fonts**: Oxanium and Chakra Petch, SIL Open Font License 1.1.
 
-- red alert: "warning" by **Lyubomir Ikonomov** ([Freesound 787777](https://freesound.org/s/787777/)), free to use;
-- amber alert: "Mechanical gas release alert" ([Mixkit](https://mixkit.co/)).
-
-Ship data (`interface/public/data/`, regenerated with `npm run ships` in `service/`; when the wiki announces a new game version, the interface's "Update ship data" button refreshes it without a rebuild):
-
-- names, speeds, rotation, fuel: [Star Citizen Wiki API](https://api.star-citizen.wiki);
-- acceleration in G measured in game: community data from [SPViewer](https://www.spviewer.eu).
+The full list, with libraries and their licenses, is in the app under **Menu › About**.
 
 ## License
 
