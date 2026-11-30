@@ -46,11 +46,16 @@ export function toggleSound(): void {
 //  - warning  : « mechanical gas release alert » (Mixkit), partie utile seulement (0,56 s), plus discret
 //  - info     : le son « warning » joué à l'envers (le « pfouit » montant devient un « pfiout » descendant),
 //               copie inversée créée une fois au décodage, sans fichier de plus
-type Level = 'critical' | 'warning' | 'info'
-const FILES = { critical: '/sounds/critical.mp3', warning: '/sounds/warning.mp3' } as const
+// Sons propres à un type d'alerte, pour reconnaître ce qui se passe sans regarder l'écran :
+//  - lock      : verrouillage radar / missile (0,46 s, fin silencieuse coupée)
+//  - unlock    : le son « lock » joué à l'envers, même principe que info
+//  - component : composant endommagé (0,19 s, fin silencieuse coupée)
+export type SoundKind = 'critical' | 'warning' | 'info' | 'lock' | 'unlock' | 'component'
+const FILES = { critical: '/sounds/critical.mp3', warning: '/sounds/warning.mp3', lock: '/sounds/lock.mp3', component: '/sounds/component.mp3' } as const
+const REVERSED = { warning: 'info', lock: 'unlock' } as const
 // volumes ajustés aux fichiers : le rouge reste nettement plus présent que l'orange
-const VOLUME: Record<Level, number> = { critical: 0.4, warning: 0.6, info: 0.5 }
-const buffers: Partial<Record<Level, AudioBuffer>> = {}
+const VOLUME: Record<SoundKind, number> = { critical: 0.4, warning: 0.6, info: 0.5, lock: 0.7, unlock: 0.7, component: 0.7 }
+const buffers: Partial<Record<SoundKind, AudioBuffer>> = {}
 let loading = false
 
 function reversed(c: AudioContext, buf: AudioBuffer): AudioBuffer {
@@ -68,13 +73,13 @@ function load(): void {
       .then((data) => ctx!.decodeAudioData(data))
       .then((buf) => {
         buffers[level] = buf
-        if (level === 'warning') buffers.info = reversed(ctx!, buf)
+        if (level in REVERSED) buffers[REVERSED[level as keyof typeof REVERSED]] = reversed(ctx!, buf)
       })
       .catch(() => { /* fichier absent : cette alerte reste muette */ })
   }
 }
 
-export function playAlert(level: Level): void {
+export function playAlert(level: SoundKind): void {
   const buf = buffers[level]
   if (!soundOn.value || !ctx || ctx.state !== 'running' || !buf) return
   const src = ctx.createBufferSource()

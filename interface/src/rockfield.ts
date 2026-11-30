@@ -29,6 +29,7 @@ const GROW = 1.2 // s : une nouvelle vague « approche » (grossit) avant d'êtr
 const SHOT_MAX = 6
 const SHOT_GAP = 0.17
 const AUTO_SHOT_GAP = 0.7 // pilote auto : tir posé, pas en rafale
+const AUTO_SPREAD = (10 * Math.PI) / 180 // pilote auto : dispersion des tirs ±10°
 const ROCK_R = { 1: 12, 2: 22, 3: 40 } as const
 const POINTS = { 1: 100, 2: 50, 3: 20 } as const
 const BEST_KEY = 'scc.rockfield.best'
@@ -104,6 +105,7 @@ function placeShip() {
     p.y = rnd(40, H - 40)
   }
   Object.assign(ship, { x: p.x, y: p.y, vx: 0, vy: 0, a: -Math.PI / 2, va: 0, alive: true, shield: 2 })
+  autoDest = null
 }
 
 function reset(playing: boolean) {
@@ -224,7 +226,41 @@ const angleTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Ma
 const aimDiff = (want: number) => angleTo(ship.a, want) - (ship.va * Math.abs(ship.va)) / (2 * SPIN_STOP)
 
 // --- pilote automatique (démo) : vise le rocher le plus proche, tire quand il est aligné ---
-function autopilot(): typeof keys {
+// Toutes les 1 à 5 s, un petit déplacement : il choisit un point libre, s'oriente et met un coup de
+// poussée (parfois de boost). La poussée vise l'écart entre la vitesse voulue et la vitesse actuelle,
+// donc elle corrige aussi la dérive au lieu de l'empiler.
+let autoNext = 2 // s avant le prochain déplacement
+let autoDest: (V & { boost: boolean; burst: number; budget: number }) | null = null
+
+function autoMove(dt: number, out: typeof keys): boolean {
+  autoNext -= dt
+  if (!autoDest && autoNext <= 0) {
+    const p = freeSpot(40)
+    const boost = Math.random() < 0.2
+    autoDest = { ...p, boost, burst: boost ? rnd(0.3, 0.6) : rnd(0.4, 1), budget: 2.5 }
+    autoNext = rnd(1, 5)
+  }
+  if (!autoDest) return false
+  const dx = autoDest.x - ship.x
+  const dy = autoDest.y - ship.y
+  const d = Math.hypot(dx, dy) || 1
+  const sp = autoDest.boost ? 220 : 100
+  const dvx = (dx / d) * sp - ship.vx
+  const dvy = (dy / d) * sp - ship.vy
+  const diff = aimDiff(Math.atan2(dvy, dvx))
+  out.left = diff < -0.08
+  out.right = diff > 0.08
+  if (Math.abs(diff) < 0.3) {
+    out.up = true
+    out.boost = autoDest.boost
+    autoDest.burst -= dt
+  }
+  autoDest.budget -= dt
+  if (autoDest.burst <= 0 || autoDest.budget <= 0 || Math.hypot(dvx, dvy) < 15) autoDest = null
+  return true
+}
+
+function autopilot(dt: number): typeof keys {
   const out = { left: false, right: false, up: false, fire: false, boost: false }
   let best: Rock | null = null
   let bd = Infinity
@@ -238,6 +274,11 @@ function autopilot(): typeof keys {
   if (!best) return out
   const t = bd / SHOT_V // anticipation du déplacement
   const want = Math.atan2(best.y + best.vy * t - ship.y, best.x + best.vx * t - ship.x)
+  // en déplacement : il tire quand même si un rocher passe devant le nez
+  if (autoMove(dt, out)) {
+    out.fire = Math.abs(angleTo(ship.a, want)) < 0.18 && bd < 420
+    return out
+  }
   const diff = aimDiff(want)
   out.left = diff < -0.06
   out.right = diff > 0.06
@@ -265,7 +306,7 @@ function step(dt: number) {
     idleTimer = playerInput ? 0 : idleTimer + dt
     if (idleTimer > 45) reset(false) // joueur parti : retour à la démo
   }
-  const c = !hud.playing ? autopilot() : touchAim ? touchControls() : keys
+  const c = !hud.playing ? autopilot(dt) : touchAim ? touchControls() : keys
 
   // vaisseau
   if (ship.alive) {
@@ -299,11 +340,13 @@ function step(dt: number) {
     cooldown -= dt
     if (c.fire && cooldown <= 0 && shots.length < SHOT_MAX) {
       cooldown = hud.playing ? SHOT_GAP : AUTO_SHOT_GAP
+      // pilote auto : ±10° de dispersion, il rate parfois (plus vivant qu'un tir parfait)
+      const a = ship.a + (hud.playing ? 0 : rnd(-AUTO_SPREAD, AUTO_SPREAD))
       shots.push({
         x: ship.x + Math.cos(ship.a) * SHIP_R,
         y: ship.y + Math.sin(ship.a) * SHIP_R,
-        vx: ship.vx + Math.cos(ship.a) * SHOT_V,
-        vy: ship.vy + Math.sin(ship.a) * SHOT_V,
+        vx: ship.vx + Math.cos(a) * SHOT_V,
+        vy: ship.vy + Math.sin(a) * SHOT_V,
         life: shotLife(),
       })
     }

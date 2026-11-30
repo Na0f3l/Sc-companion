@@ -11,7 +11,7 @@
 // avec pushAlert(), voir plus bas.
 import { computed, shallowRef, watch } from 'vue'
 import { ACT, FLI, VEH, annunciator, annunciatorFlashing, bool, has, num, str } from './telemetry'
-import { playAlert } from './sound'
+import { type SoundKind, playAlert } from './sound'
 import { type AlertGroup, alertEnabled, alertSoundEnabled, componentAlertEnabled, settings } from './settings'
 import { flash, hitRecently } from './hit'
 import { crash, gearDown, skim } from './crash'
@@ -22,6 +22,8 @@ export interface AlertItem {
   id: string
   level: AlertLevel
   message: string
+  /** son propre à ce type d'alerte (verrouillage, composant…) ; sinon celui du niveau */
+  sound?: SoundKind
   /** groupe du menu : décide si l'alerte sonne (sans groupe, les tests, elle sonne toujours) */
   group?: AlertGroup
 }
@@ -40,7 +42,9 @@ export const DISPLAY_MS: Record<AlertLevel, number> = { critical: 1500, warning:
 // Alertes de test : déclenchées depuis le menu « Test » de l'en-tête, affichées une fois.
 // Mêmes messages et niveaux que les vraies alertes, pour juger du rendu et du son.
 export const TESTS = {
-  info: { label: 'Info alert', item: { id: 'test-info', level: 'info', message: 'Radar unlocked' } },
+  unlock: { label: 'Unlock alert', item: { id: 'test-unlock', level: 'info', message: 'Radar unlocked', sound: 'unlock' } },
+  lock: { label: 'Lock alert', item: { id: 'test-lock', level: 'warning', message: 'Radar lock', sound: 'lock' } },
+  component: { label: 'Component alert', item: { id: 'test-component', level: 'warning', message: 'Thrusters damaged', sound: 'component' } },
   medium: { label: 'Medium alert', item: { id: 'test-medium', level: 'warning', message: 'Obstacle nearby' } },
   high: { label: 'High alert', item: { id: 'test-high', level: 'critical', message: 'Crash imminent' } },
   ram: { label: 'RAM alert', item: { id: 'test-ram', level: 'critical', message: 'RAM leak detected' } },
@@ -143,8 +147,8 @@ const RULES: AlertRule[] = [
   // verrouillage plus menaçant, n'est PAS un radar endommagé) ; MISL rouge fixe = missile verrouillé ;
   // MISL rouge clignotant = missile lancé. Le RADR n'est donc jamais traité comme un dégât de composant.
   // RADR orange ou rouge : toujours une alerte orange (choix de l'utilisateur : un verrouillage ne mérite pas le rouge)
-  { id: 'radar-lock', group: 'radarLock', level: 'warning', message: 'Radar lock', active: () => annunciator('radr') !== 'off' && annunciator('radr') !== 'nominal' },
-  { id: 'missile-lock', group: 'missile', level: 'warning', message: 'Missile lock', active: () => annunciator('misl') === 'major' && !annunciatorFlashing('misl') },
+  { id: 'radar-lock', group: 'radarLock', level: 'warning', message: 'Radar lock', sound: 'lock', active: () => annunciator('radr') !== 'off' && annunciator('radr') !== 'nominal' },
+  { id: 'missile-lock', group: 'missile', level: 'warning', message: 'Missile lock', sound: 'lock', active: () => annunciator('misl') === 'major' && !annunciatorFlashing('misl') },
   { id: 'missile-launch', group: 'missile', level: 'critical', message: 'Missile incoming', active: () => annunciator('misl') === 'major' && annunciatorFlashing('misl') },
 ]
 
@@ -172,7 +176,7 @@ function showNext(): void {
   if (shownAlert.value) {
     lastShown.set(shownAlert.value.id, performance.now())
     const g = shownAlert.value.group
-    if (!g || alertSoundEnabled(g)) playAlert(shownAlert.value.level)
+    if (!g || alertSoundEnabled(g)) playAlert(shownAlert.value.sound ?? shownAlert.value.level)
     setTimeout(showNext, DISPLAY_MS[shownAlert.value.level])
   }
 }
@@ -221,7 +225,7 @@ watch(
   () => annunciator('radr'),
   (now, before) => {
     if (now === 'nominal' && (before === 'minor' || before === 'major') && alertEnabled('radarLock'))
-      pushAlert({ id: 'radar-unlocked', group: 'radarLock', level: 'info', message: 'Radar unlocked' })
+      pushAlert({ id: 'radar-unlocked', group: 'radarLock', level: 'info', message: 'Radar unlocked', sound: 'unlock' })
   },
 )
 
@@ -271,14 +275,15 @@ watch(
 // Alerte quand un voyant s'aggrave ET que le composant est alimenté depuis au moins 3 s : rallumer les
 // boucliers fait passer SHLD au rouge un instant, ce n'est pas un dégât.
 // needHit : alerte seulement juste après un coup reçu. WPN passe à l'orange en mode NAV (armes coupées par le
-// jeu) sans aucun dégât : faux « Weapons damaged » relevé en test réel (2026-11-27).
+// jeu) sans aucun dégât : faux « Weapons damaged » relevé en test réel (2026-11-27). Même chose pour SHLD
+// au changement de mode : faux « Shields damaged » (2026-11-28).
 const HIT_WINDOW_MS = 5000
 const COMPONENTS = [
   { ann: 'pwr', power: 'powerplants', name: 'Power plant' },
   { ann: 'thr', power: 'engines', name: 'Thrusters' },
   { ann: 'wpn', power: 'weapons', name: 'Weapons', needHit: true },
   { ann: 'cool', power: 'coolers', name: 'Coolers' },
-  { ann: 'shld', power: 'shield_generators', name: 'Shields' },
+  { ann: 'shld', power: 'shield_generators', name: 'Shields', needHit: true },
 ] as const
 const SEVERITY = { off: 0, nominal: 0, minor: 1, major: 2 } as const
 const POWER_SETTLE_MS = 3000
@@ -297,7 +302,7 @@ for (const c of COMPONENTS) {
       if (!componentAlertEnabled(c.ann)) return
       if ('needHit' in c && !hitRecently(HIT_WINDOW_MS)) return
       const major = now === 2
-      pushAlert({ id: `comp-${c.ann}-${now}`, group: 'components', level: major ? 'critical' : 'warning', message: `${c.name} ${major ? 'critical' : 'damaged'}` })
+      pushAlert({ id: `comp-${c.ann}-${now}`, group: 'components', level: major ? 'critical' : 'warning', message: `${c.name} ${major ? 'critical' : 'damaged'}`, sound: 'component' })
       if (alertEnabled('hit')) flash()
     },
   )

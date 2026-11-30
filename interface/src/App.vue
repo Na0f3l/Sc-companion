@@ -77,6 +77,10 @@ function pickTab(view: 'foot' | 'ship'): void {
   if (demo.value) showDemo(view)
   else peek.value = view === 'foot'
 }
+// voile d'accueil : force le premier clic (qui déverrouille l'audio) ailleurs que sur le bouton son,
+// sinon ce clic-là coupait le son. Disparaît au clic, ou dès que l'audio est déverrouillé (touche clavier).
+const soundGate = ref(true)
+const showGate = computed(() => soundGate.value && soundOn.value && !soundUnlocked.value)
 const soundLabel = computed(() => (!soundOn.value ? 'Sound off' : soundUnlocked.value ? 'Sound on' : 'Click to enable sound'))
 const IDLE_LABEL: Record<string, string> = { link: 'No link', offline: 'Game not running', menu: 'Main menu', loading: 'Loading', notelemetry: 'No telemetry' }
 // ?rocks : garde l'écran d'attente (et son mini-jeu) même en partie, pour y jouer sur un autre appareil.
@@ -191,6 +195,17 @@ const TABS = [
       <IdleScreen v-if="idle" :key="idle" :kind="idle" @demo="showDemo('ship')" />
       <FlightView v-else-if="ctx === 'vol'" />
       <FootView v-else-if="ctx === 'pied'" />
+    </Transition>
+
+    <Transition name="swap">
+      <button v-if="showGate" type="button" class="gate" @click="soundGate = false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="spk" d="M4 9h4l5-4v14l-5-4H4z" />
+          <path d="M16 9.5a3.5 3.5 0 0 1 0 5" />
+          <path d="M18.5 7a7 7 0 0 1 0 10" />
+        </svg>
+        Click to enable sound
+      </button>
     </Transition>
   </main>
 </template>
@@ -465,6 +480,46 @@ const TABS = [
 .swap-enter-from,
 .swap-leave-to {
   opacity: 0;
+}
+
+// Voile d'accueil (son) : tout l'écran, au-dessus de tout, un clic n'importe où le ferme
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border: 0;
+  background: rgb(0 0 0 / 0.82);
+  color: var(--amber);
+  font: 600 13px var(--font-num);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  cursor: pointer;
+
+  svg {
+    width: 44px;
+    height: 44px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    animation: gate-pulse 1.6s ease-in-out infinite;
+  }
+
+  .spk {
+    fill: currentColor;
+  }
+}
+
+@keyframes gate-pulse {
+  50% {
+    opacity: 0.45;
+  }
 }
 
 // Lien SPViewer : fixé au-dessus de la bande mémoire (50 px), sous elle quand son détail est déplié (z-index 50)
