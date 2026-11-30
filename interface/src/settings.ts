@@ -1,6 +1,7 @@
 // Réglages de l'utilisateur, mémorisés dans le navigateur (par appareil : PC et téléphone ont chacun les leurs).
 // Pour ajouter un réglage : un champ dans DEFAULTS, puis une ligne dans le menu (components/AppMenu.vue).
 import { reactive, watch } from 'vue'
+import type { RouteStop } from './route'
 
 /** Groupes d'alertes activables / désactivables dans le menu. */
 export const ALERT_GROUPS = [
@@ -35,6 +36,8 @@ interface Settings {
   components: Record<ComponentKey, boolean>
   keepAwake: boolean // garder l'écran allumé (wakelock.ts)
   ram: RamSettings // seuils des alertes mémoire (panneau de la bande RAM, MemoryBar.vue)
+  mining: MiningSettings // Mining Signature Finder (MiningPanel.vue)
+  market: MarketSettings // prix de revente UEX et route de revente (MarketView.vue, RouteList.vue)
   migrations: string[] // changements de valeur par défaut déjà appliqués à ces réglages (voir load)
 }
 
@@ -46,6 +49,38 @@ export interface RamSettings {
 }
 export const RAM_DEFAULTS: RamSettings = { warnPct: 65, critPct: 75, gameGb: 0 }
 
+/** Mining Signature Finder : minerais visés (par nom), presets nommés, affichage. */
+export interface MiningPreset {
+  id: string
+  name: string
+  minerals: string[]
+}
+export interface MiningSettings {
+  targets: string[]
+  presets: MiningPreset[]
+  max: number // nombre de rochers affichés / cherchés (1 à 30)
+  compact: boolean // petit encart en bas à droite : seulement les cibles et leurs signatures
+  sort: 'rarity' | 'name'
+  section: 'prospect' | 'market' // onglet ouvert
+  compactView: 'rs' | 'route' // contenu de l'encart compact : signatures ou route de revente
+}
+const MINING_DEFAULTS: MiningSettings = { targets: [], presets: [], max: 10, compact: false, sort: 'rarity', section: 'prospect', compactView: 'rs' }
+
+/** Market : minerai consulté, forme, filtres, quantité, route de revente. */
+export type OreForm = 'refined' | 'raw'
+export interface MarketSettings {
+  mineral: string // nom du minerai consulté (base locale, src/data/mining.json)
+  ores: string[] // minerais à revendre, en raccourci (indépendants des cibles de Prospecting)
+  form: OreForm
+  system: string // '' = tous
+  minPrice: number
+  maxAgeDays: number // 0 = toutes (défaut) : les prix bruts des raffineries ont souvent des semaines (médiane ~47 j)
+  liveOnly: boolean
+  scu: number // quantité pour le revenu estimé
+  route: RouteStop[] // route de revente, dans l'ordre choisi (route.ts)
+}
+const MARKET_DEFAULTS: MarketSettings = { mineral: '', ores: [], form: 'refined', system: '', minPrice: 0, maxAgeDays: 0, liveOnly: true, scu: 32, route: [] }
+
 const DEFAULTS: Settings = {
   alerts: Object.fromEntries(ALERT_GROUPS.map((g) => [g.key, true])) as Record<AlertGroup, boolean>,
   sound: Object.fromEntries(ALERT_GROUPS.map((g) => [g.key, true])) as Record<AlertGroup, boolean>,
@@ -54,6 +89,8 @@ const DEFAULTS: Settings = {
   // activé d'office sur écran tactile (téléphone, tablette) ; sur PC l'écran sert déjà au jeu
   keepAwake: window.matchMedia('(pointer: coarse)').matches,
   ram: { ...RAM_DEFAULTS },
+  mining: structuredClone(MINING_DEFAULTS),
+  market: structuredClone(MARKET_DEFAULTS),
   migrations: [],
 }
 
@@ -61,6 +98,7 @@ const DEFAULTS: Settings = {
 // les changer à nouveau) : sans ça, un réglage déjà mémorisé garde son ancienne valeur.
 const MIGRATIONS: Record<string, (s: Settings) => void> = {
   'thr-off': (s) => (s.components.thr = false), // propulseurs : faux « endommagés » en saut quantique
+  'market-any-age': (s) => (s.market.maxAgeDays = 0), // le filtre 30 j par défaut cachait presque tous les prix bruts
 }
 
 const KEY = 'sc-companion.settings'
@@ -77,6 +115,8 @@ function load(): Settings {
       sound: { ...DEFAULTS.sound, ...saved.sound },
       components: { ...DEFAULTS.components, ...saved.components },
       ram: { ...DEFAULTS.ram, ...saved.ram },
+      mining: { ...structuredClone(MINING_DEFAULTS), ...saved.mining },
+      market: { ...structuredClone(MARKET_DEFAULTS), ...saved.market },
       migrations: [...(saved.migrations ?? [])],
     }
     delete (s as { acePilot?: boolean }).acePilot // réglage retiré (2026-11-27) : on ne le garde pas en mémoire

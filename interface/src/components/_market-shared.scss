@@ -1,0 +1,136 @@
+// Styles communs à MarketView et CargoView (inclus par @use dans leur <style scoped> : scopés à chacun).
+@use '@/styles/mixins' as *;
+
+// couleurs de rareté (mêmes valeurs que MiningPanel)
+.r-legendary {
+  --r: #f2c23b;
+}
+.r-epic {
+  --r: #c58bff;
+}
+.r-rare {
+  --r: #4fa9ff;
+}
+.r-uncommon {
+  --r: #5ee87a;
+}
+.r-common {
+  --r: #a9cfcd;
+}
+
+button:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+select,
+input[type='text'] {
+  height: 26px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--cyan);
+  font: 600 12px var(--font-ui);
+  outline: none;
+
+  &:focus {
+    border-color: var(--cyan);
+  }
+
+  &::placeholder {
+    color: var(--muted);
+    font-weight: 500;
+  }
+}
+
+select {
+  cursor: pointer;
+}
+
+// interrupteur à deux positions (raffiné / brut)
+.seg {
+  display: inline-flex;
+
+  button {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font: 500 10px var(--font-ui);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+
+    & + button {
+      border-left: 0;
+    }
+
+    &:hover:not(:disabled) {
+      color: var(--cyan);
+    }
+
+    &.on {
+      border-color: var(--cyan-dim);
+      background: color-mix(in srgb, var(--cyan) 14%, var(--panel));
+      color: var(--cyan);
+    }
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+  }
+}
+
+// quantité en SCU : champ chiffré avec son unité
+.qty {
+  display: grid;
+  gap: 3px;
+
+  > span:first-child {
+    @include label;
+    font-size: 9px;
+  }
+
+  .field {
+    display: flex;
+    align-items: center;
+    height: 26px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+
+    &:focus-within {
+      border-color: var(--cyan);
+    }
+  }
+
+  input {
+    @include numeric;
+    width: 70px;
+    height: 100%;
+    border: 0;
+    background: none;
+    font-size: 14px;
+    text-align: right;
+  }
+
+  b {
+    @include label;
+    padding: 0 8px 0 4px;
+    font-size: 9px;
+  }
+}
+
+.state {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--muted);
+  font: 500 13px var(--font-ui);
+
+  &.warn {
+    color: var(--amber);
+  }
+}

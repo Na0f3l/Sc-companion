@@ -99,6 +99,29 @@ The last five sessions are kept automatically. Star the ones you want to keep fo
 
 ---
 
+## Find the rocks worth cracking
+
+Out mining? The crystal button at the top opens the **Mining computer**: what to look for, how to recognize it, what it's worth and where to sell it.
+
+**Prospecting** works with or without the game running, even offline:
+
+- **Targets**: pick the minerals you're after, color-coded by rarity, and their radar signatures are laid out from 1 to 10 rocks (or more). **Copy** puts them on your clipboard for Discord or in-game chat.
+- **Identify a signal**: type the RS value your scanner shows in the lookup field and get every mineral that divides it exactly, for example *12810 → Iron, 3 rocks*. When two minerals share a number, both are listed. It's math, not a verdict: mixed clusters can show the same value.
+- **Compact**: shrinks the finder to a small box in the corner with just your targets' numbers, while your ship screen stays in view.
+- **Presets**: save your usual shopping lists and switch between them in one click.
+
+**Market** uses prices from [UEX Corp](https://uexcorp.space):
+
+- **Where to sell**: every terminal buying an ore, refined or raw, across Stanton, Pyro and Nyx, best price first, with the estimated revenue for your load and the age of each price.
+- **Your ores**: keep the ores you sell one click away with **+ Add** (separate from what you prospect). With two or more, Market points out the terminal that buys the most of them in a single stop.
+- **Sell route**: hit **+ Route** on a terminal to add it to your selling run. **Compact** puts the route in the corner box, where you drag the stops into the order you'll fly them and tick each one off as you sell. The box switches between your route and your signatures.
+
+UEX prices are community reported: treat them as estimates, not as what your server will pay, and remember revenue isn't profit. A snapshot ships with the app, so both screens work offline; when UEX moves to a new game version, an **Update market data** button lights up, and you can refresh prices by hand anytime.
+
+Open `?mining` in the address on a tablet or phone and bookmark it: it opens straight on the mining computer.
+
+---
+
 ## Catch memory leaks before it's too late
 
 This is where it all started. A strip at the bottom of every screen shows Star Citizen's RAM and how fast it's growing, with system memory, CPU and GPU next to it. Expand it for the last few minutes as a chart, with game events marked underneath.
@@ -170,6 +193,7 @@ Building from source, project layout, release process and what the game's teleme
 
 - **Telemetry schema**: pioneering work by Sokren, [sc-telemetry-deck](https://github.com/Sokren/sc-telemetry-deck). SC Companion reads the schema from your own game install.
 - **Ship data**: names, speeds, rotation and fuel from the [Star Citizen Wiki API](https://api.star-citizen.wiki); acceleration in G measured in game by the [SPViewer](https://www.spviewer.eu) community.
+- **Commodity prices**: [UEX Corp](https://uexcorp.space), community-reported sell prices (Mining › Market).
 - **Alert sounds** (`interface/public/sounds/`): red alert, "warning" by **Lyubomir Ikonomov** ([Freesound 787777](https://freesound.org/s/787777/)), free to use; amber alert, "Mechanical gas release alert" ([Mixkit](https://mixkit.co/)).
 - **Fonts**: Oxanium and Chakra Petch, SIL Open Font License 1.1.
 

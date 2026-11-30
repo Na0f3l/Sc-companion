@@ -264,7 +264,7 @@ button:focus-visible,
   display: grid;
   gap: 4px;
   width: 250px;
-  // sous l'en-tête et au-dessus de la bande mémoire (50 px) + le crédit SPViewer
+  // sous l'en-tête et au-dessus de la bande mémoire (50 px)
   max-height: calc(100vh - 160px);
   overflow-y: auto;
   padding: 8px;

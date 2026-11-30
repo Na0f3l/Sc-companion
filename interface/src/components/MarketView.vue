@@ -1,0 +1,550 @@
+<script setup lang="ts">
+// Market : où revendre un minerai et combien (UEX Corp). Choix du minerai (cibles en raccourci), raffiné ou brut,
+// filtres, quantité → revenu estimé par terminal, du meilleur prix au moins bon.
+import { computed, onMounted } from 'vue'
+import { settings, type OreForm } from '@/settings'
+import { aUEC, age, offers, revenue, singleStops, where, type CargoItem, type Filters, type Offer, type StopLine } from '@/market'
+import { addToRoute, inRoute, removeGood } from '@/route'
+import { FORM_LABEL, ORES, ORE_BY_NAME, uexId } from '@/ores'
+import { byName } from '@/mining'
+import { loadMarket, market, marketError, marketState } from '@/uex'
+import MarketFilters from './MarketFilters.vue'
+import MarketSource from './MarketSource.vue'
+
+const f = settings.market
+// minerais à revendre (raccourcis), propres à Market : on ne prospecte pas forcément ce qu'on revend
+f.ores = f.ores.filter((n) => ORE_BY_NAME.has(n))
+const targets = computed(() => f.ores)
+const addOre = () => {
+  if (!f.ores.includes(f.mineral)) f.ores.push(f.mineral)
+}
+const removeOre = (n: string) => (f.ores = f.ores.filter((x) => x !== n))
+// minerai consulté : le dernier choisi, sinon la première cible, sinon le premier de la liste
+if (!ORE_BY_NAME.has(f.mineral)) f.mineral = targets.value[0] ?? 'Quantainium'
+const ore = computed(() => ORE_BY_NAME.get(f.mineral)!)
+const sorted = byName(ORES)
+
+// une forme absente chez UEX (Ice raffiné) : on bascule sur l'autre
+const formOk = (form: OreForm) => uexId(f.mineral, form) !== null
+const form = computed<OreForm>(() => (formOk(f.form) ? f.form : f.form === 'refined' ? 'raw' : 'refined'))
+
+const filters = computed<Filters>(() => ({ system: f.system, minPrice: f.minPrice, maxAgeDays: f.maxAgeDays, liveOnly: f.liveOnly }))
+// ancienneté jugée à la date de l'instantané (un vieil instantané ne vide pas la liste)
+const at = computed(() => (market.value ? market.value.generated / 1000 : Date.now() / 1000))
+const list = computed(() => (market.value ? offers(market.value, uexId(f.mineral, form.value), filters.value, at.value) : []))
+// meilleur prix de chaque forme, mêmes filtres (comparaison brut / raffiné)
+const best = computed(() => {
+  const m = market.value
+  if (!m) return null
+  const one = (fm: OreForm) => offers(m, uexId(f.mineral, fm), filters.value, at.value)[0]?.price ?? null
+  return { refined: one('refined'), raw: one('raw') }
+})
+const qty = computed(() => (Number.isFinite(f.scu) && f.scu > 0 ? f.scu : 0))
+function setQty(raw: string): void {
+  const n = Number(raw.replace(',', '.'))
+  f.scu = Number.isFinite(n) && n > 0 ? Math.min(n, 1_000_000) : 0
+}
+
+// « + Route » : ce terminal, ce minerai, ce prix et la quantité saisie ; « ✓ Route » recliqué : retiré de la route
+function addStop(o: Offer): void {
+  if (inRoute(f.route, o.terminalId, f.mineral, form.value)) {
+    f.route = removeGood(f.route, o.terminalId, f.mineral, form.value)
+    return
+  }
+  f.route = addToRoute(f.route, { terminalId: o.terminalId, name: o.terminal.name ?? o.terminal.full ?? '?', where: where(o.terminal), items: [{ mineral: f.mineral, form: form.value, price: o.price, scu: qty.value }] })
+}
+// ---- Un seul arrêt pour toutes les cibles : le terminal qui en rachète le plus, puis aux meilleurs prix ----
+// (même forme pour toutes, raffinée ou brute selon l'interrupteur ; un minerai absent sous cette forme prend l'autre)
+const formFor = (n: string): OreForm => (uexId(n, f.form) !== null ? f.form : f.form === 'refined' ? 'raw' : 'refined')
+const oneStop = computed(() => {
+  const m = market.value
+  if (!m || targets.value.length < 2) return null
+  const items: CargoItem[] = targets.value.map((n) => ({ key: `${n}:${formFor(n)}`, label: n, commodity: uexId(n, formFor(n)), scu: 1 }))
+  const s = singleStops(m, items, filters.value, at.value)[0]
+  return s && s.lines.length > 1 ? { stop: s, total: items.length } : null
+})
+const lineOf = (l: StopLine) => {
+  const [mineral, fm] = l.item.key.split(':') as [string, OreForm]
+  return { mineral, form: fm, price: l.offer.price, scu: 0 }
+}
+const oneStopOnRoute = computed(() => {
+  const o = oneStop.value
+  return !!o && o.stop.lines.every((l) => {
+    const x = lineOf(l)
+    return inRoute(f.route, o.stop.terminalId, x.mineral, x.form)
+  })
+})
+function addOneStop(): void {
+  const s = oneStop.value?.stop
+  if (s && oneStopOnRoute.value) {
+    // déjà sur la route : un second clic retire ces minerais de ce terminal
+    f.route = s.lines.map(lineOf).reduce((r, x) => removeGood(r, s.terminalId, x.mineral, x.form), f.route)
+    return
+  }
+  if (s) f.route = addToRoute(f.route, { terminalId: s.terminalId, name: s.terminal.name ?? s.terminal.full ?? '?', where: where(s.terminal), items: s.lines.map(lineOf) })
+}
+
+const OLD = 7 * 86_400 // au-delà, le prix est signalé comme ancien
+const old = (updated: number | null) => updated === null || at.value - updated > OLD
+
+onMounted(() => void loadMarket())
+</script>
+
+<template>
+  <div class="mk">
+    <!-- choix du minerai et de sa forme -->
+    <div class="pick">
+      <div v-if="targets.length" class="chips" aria-label="Your ores">
+        <span v-for="n in targets" :key="n" class="chip" :class="[`r-${ORE_BY_NAME.get(n)!.rarity}`, { on: n === f.mineral }]">
+          <button type="button" :aria-pressed="n === f.mineral" @click="f.mineral = n">{{ n }}</button>
+          <button type="button" class="rm" :aria-label="`Remove ${n}`" title="Remove from your list" @click="removeOre(n)">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+          </button>
+        </span>
+      </div>
+      <select v-model="f.mineral" aria-label="Ore">
+        <option v-for="o in sorted" :key="o.name" :value="o.name">{{ o.name }}</option>
+      </select>
+      <button type="button" class="add-ore" :disabled="f.ores.includes(f.mineral)" :title="f.ores.includes(f.mineral) ? 'Already in your list' : `Keep ${f.mineral} in your list`" @click="addOre">+ Add</button>
+      <div class="seg" role="group" aria-label="Form">
+        <button v-for="fm in (['refined', 'raw'] as const)" :key="fm" type="button" :class="{ on: form === fm }" :aria-pressed="form === fm" :disabled="!formOk(fm)" :title="formOk(fm) ? '' : 'Not traded in this form on UEX'" @click="f.form = fm">
+          {{ FORM_LABEL[fm] }}
+        </button>
+      </div>
+      <label class="qty">
+        <span>Quantity</span>
+        <span class="field"><input :value="f.scu || ''" type="text" inputmode="decimal" placeholder="0" aria-label="Quantity in SCU" @input="setQty(($event.target as HTMLInputElement).value)" /><b>SCU</b></span>
+      </label>
+    </div>
+
+    <!-- résumé : le minerai, ses meilleurs prix raffiné / brut -->
+    <div class="head" :class="`r-${ore.rarity}`">
+      <b class="name">{{ ore.name }}</b>
+      <span class="sum">
+        <span :class="{ cur: form === 'refined' }"><small>Best refined</small>{{ best?.refined != null ? aUEC(best.refined) : '—' }}</span>
+        <span :class="{ cur: form === 'raw' }"><small>Best raw ore</small>{{ best?.raw != null ? aUEC(best.raw) : '—' }}</span>
+        <small class="unit">aUEC / SCU</small>
+      </span>
+    </div>
+
+    <MarketFilters price />
+
+    <!-- états -->
+    <p v-if="!market && marketState === 'loading'" class="state">Loading prices…</p>
+    <p v-else-if="!market" class="state warn">
+      No market data{{ marketError ? `: ${marketError}` : '' }}. Signatures still work offline.
+    </p>
+    <template v-else>
+      <!-- toutes les cibles en un seul arrêt (à partir de 2 cibles) -->
+      <section v-if="oneStop" class="one" aria-label="One stop for all your ores">
+        <div class="loc">
+          <small>One stop for {{ oneStop.stop.lines.length === oneStop.total ? 'all your ores' : `${oneStop.stop.lines.length} of your ${oneStop.total} ores` }}</small>
+          <b>{{ oneStop.stop.terminal.name }}</b>
+          <small class="path">{{ where(oneStop.stop.terminal) }}</small>
+        </div>
+        <ul class="goods">
+          <li v-for="l in oneStop.stop.lines" :key="l.item.key" :class="`r-${ORE_BY_NAME.get(l.item.label)?.rarity}`">
+            <span>{{ l.item.label }}<em v-if="lineOf(l).form === 'raw'"> raw</em></span>{{ aUEC(l.offer.price) }}
+          </li>
+        </ul>
+        <p v-if="oneStop.stop.missing.length" class="miss">Not bought here: {{ oneStop.stop.missing.map((x) => x.label).join(', ') }}</p>
+        <button type="button" class="add" :class="{ on: oneStopOnRoute }" @click="addOneStop">{{ oneStopOnRoute ? '✓ Route' : '+ Route' }}</button>
+      </section>
+
+      <p v-if="form === 'raw'" class="hint">Raw ore is bought by refinery terminals. Their prices are rarely reported, so check how old they are. Refining yields and fees aren't included.</p>
+      <p v-if="!list.length" class="state">No terminal buys {{ ore.name }} ({{ FORM_LABEL[form].toLowerCase() }}) with these filters.</p>
+
+      <!-- offres : meilleur prix en premier -->
+      <ol v-else class="offers">
+        <li v-for="(o, i) in list" :key="o.terminalId" :class="{ routed: inRoute(f.route, o.terminalId, f.mineral, form) }">
+          <span class="price">{{ aUEC(o.price) }}<small>/ SCU</small></span>
+          <span class="loc">
+            <b>{{ o.terminal.name }}</b>
+            <small>{{ where(o.terminal) }}<template v-if="!o.terminal.live"> · not available in game (UEX)</template></small>
+          </span>
+          <span class="rev">
+            <small>Est. revenue</small>
+            {{ qty ? aUEC(revenue(qty, o.price)) : '—' }}
+          </span>
+          <span class="age" :class="{ old: old(o.updated) }"><small>Updated</small>{{ age(o.updated) }}</span>
+          <button
+            type="button"
+            class="add"
+            :class="{ on: inRoute(f.route, o.terminalId, f.mineral, form) }"
+            :title="inRoute(f.route, o.terminalId, f.mineral, form) ? 'On your route · click to remove it' : `Add ${o.terminal.name} to your sell route`"
+            @click="addStop(o)"
+          >
+            {{ inRoute(f.route, o.terminalId, f.mineral, form) ? '✓ Route' : '+ Route' }}
+          </button>
+        </li>
+      </ol>
+    </template>
+
+    <MarketSource />
+  </div>
+</template>
+
+<style scoped lang="scss">
+@use './market-shared' as *;
+
+.mk {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+  container-type: inline-size;
+}
+
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+// minerais gardés en raccourci : nom (le choisir) + croix (le retirer)
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: stretch;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--r);
+  color: var(--text);
+
+  button {
+    padding: 0 4px 0 10px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: 600 11px var(--font-num);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .rm {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    padding: 0;
+    color: var(--muted);
+
+    svg {
+      width: 8px;
+      height: 8px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+    }
+
+    &:hover {
+      color: var(--red);
+    }
+  }
+
+  &:hover {
+    background: var(--off);
+  }
+
+  &.on {
+    border-color: var(--r);
+    background: color-mix(in srgb, var(--r) 15%, transparent);
+    color: var(--r);
+  }
+}
+
+.add-ore {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px dashed var(--line);
+  background: none;
+  color: var(--muted);
+  font: 500 10px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: var(--cyan-dim);
+    color: var(--cyan);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+.head {
+  @include bevel(8px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 22px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--r);
+  background: repeating-linear-gradient(0deg, rgb(99 228 221 / 3%) 0 1px, transparent 1px 3px), color-mix(in srgb, var(--r) 6%, var(--bg));
+
+  .name {
+    color: var(--r);
+    font: 700 22px var(--font-num);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .sum {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 20px;
+    margin-left: auto;
+
+    > span {
+      @include numeric;
+      display: grid;
+      color: var(--muted);
+      font-size: 18px;
+      font-weight: 600;
+
+      &.cur {
+        color: var(--text);
+      }
+    }
+
+    small {
+      @include label;
+      font-size: 9px;
+    }
+
+    .unit {
+      align-self: flex-end;
+    }
+  }
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font: 500 11px var(--font-ui);
+}
+
+// ---- Offres ----
+.offers {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) 150px 70px auto;
+    align-items: center;
+    gap: 4px 14px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-left: 2px solid var(--line);
+    background: rgb(0 0 0 / 20%);
+
+    // sur la route de revente : toute la bande éclairée, liseré plein
+    &.routed {
+      border-color: color-mix(in srgb, var(--cyan) 55%, var(--line));
+      border-left: 3px solid var(--cyan);
+      background:
+        linear-gradient(90deg, color-mix(in srgb, var(--cyan) 22%, transparent), color-mix(in srgb, var(--cyan) 9%, transparent) 60%),
+        var(--bg);
+      box-shadow: inset 0 0 18px color-mix(in srgb, var(--cyan) 10%, transparent);
+
+      .loc b {
+        color: var(--cyan);
+      }
+    }
+  }
+
+  small {
+    display: block;
+    @include label;
+    font-size: 9px;
+  }
+
+  em {
+    display: block;
+    color: var(--muted);
+    font: 500 10px var(--font-ui);
+    font-style: normal;
+  }
+}
+
+.price {
+  @include numeric;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 600;
+
+  small {
+    display: inline !important;
+    margin-left: 4px;
+  }
+}
+
+.loc {
+  min-width: 0;
+
+  b {
+    display: block;
+    overflow: hidden;
+    color: var(--text);
+    font: 600 13px var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-transform: none !important;
+    letter-spacing: 0.02em !important;
+    white-space: nowrap;
+  }
+}
+
+.rev {
+  @include numeric;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.age {
+  @include numeric;
+  color: var(--text);
+  font-size: 12px;
+
+  &.old {
+    color: var(--amber);
+  }
+}
+
+// un seul arrêt pour toutes les cibles
+.one {
+  @include bevel(8px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 7%, var(--bg));
+
+  .loc small {
+    display: block;
+    @include label;
+    color: var(--cyan);
+    font-size: 9px;
+
+    &.path {
+      color: var(--muted);
+      text-transform: none;
+      letter-spacing: 0.02em;
+    }
+  }
+
+  .goods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+      @include numeric;
+      padding-left: 6px;
+      border-left: 2px solid var(--r);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    span {
+      margin-right: 6px;
+      color: var(--r);
+      font: 700 10px var(--font-num);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    em {
+      color: var(--muted);
+      font-style: normal;
+      text-transform: lowercase;
+    }
+  }
+
+  .miss {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--amber);
+    font: 500 11px var(--font-ui);
+  }
+
+  .add {
+    margin-left: auto;
+  }
+}
+
+// ajouter ce terminal à la route de revente
+.add {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font: 500 10px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--cyan-dim);
+    color: var(--cyan);
+  }
+
+  &.on {
+    border-color: var(--cyan-dim);
+    color: var(--cyan);
+  }
+}
+
+// étroit : prix + revenu, puis le lieu, puis l'âge et le bouton Route
+@container (width < 760px) {
+  .offers li {
+    grid-template-columns: 1fr auto;
+
+    .loc {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .age,
+    .add {
+      grid-row: 3;
+    }
+
+    .add {
+      justify-self: end;
+    }
+  }
+
+  .rev {
+    text-align: right;
+  }
+}
+</style>

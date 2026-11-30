@@ -13,6 +13,7 @@
 //       POST /sessions/<id>/save | /unsave  → la garder indéfiniment ou la rendre à la rotation (5 gardées)
 //       DELETE /sessions/<id>    → la supprimer (pas celle en cours)
 //       /data/…      → données des vaisseaux et leur mise à jour (shipdata.ts)
+//       /uex/…       → prix de revente UEX Corp : instantané local, sa version, sa mise à jour (uex.ts)
 // WS    /ws          → { type: 'snapshot', data } à la connexion, puis { type: 'patch', set, del } à 5 Hz max
 //                    ← { type: 'config', leakRate?, leakDuration? } : réglages communs (config.ts), renvoyés en cfg.*
 //                    ← { type: 'gameDir', action: 'browse' | 'auto' } : dossier du jeu (fenêtre de choix sur le PC,
@@ -36,6 +37,7 @@ import { enableGrpcEnv, grpcEnvEnabled } from './grpcenv.ts'
 import { createTray, openUrl } from './tray.ts'
 import { hasInterface, serveStatic } from './static.ts'
 import { checkLatest, serveData } from './shipdata.ts'
+import { checkLatest as checkMarket, serveUex } from './uex.ts'
 
 const args = process.argv.slice(2)
 const opt = (name: string): string | undefined => {
@@ -207,6 +209,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ port: PORT, urls: lanUrls().map((u) => `${u}/?k=${TOKEN}`) }))
     return
   }
+  if (serveUex(req, res)) return // prix UEX Corp (minage, commerce)
   if (serveData(req, res)) return // données vaisseaux (avant l'interface : la copie à jour est prioritaire)
   if (serveStatic(req, res)) return // interface compilée
   res.writeHead(404).end()
@@ -288,6 +291,7 @@ server.listen(PORT, () => {
   gameLog.start()
   startTray()
   void checkLatest() // nouvelle version du jeu sur le wiki ? (un appel, en arrière-plan)
+  void checkMarket() // UEX suit-il une autre version du jeu que nos prix ? (un appel, 84 octets)
   console.log(`SC Companion service: http://localhost:${PORT}  (ws /ws, health /health)`)
   if (!hasInterface()) console.log('Interface not built yet: run "npm run build" in interface/')
 })

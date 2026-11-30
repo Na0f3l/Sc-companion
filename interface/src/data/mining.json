@@ -1,0 +1,45 @@
+{
+  "gameVersion": "4.10.3",
+  "introducedIn": "4.7",
+  "updated": "2026-11-30",
+  "notes": "Base radar scan signature (RS) of one rock. A cluster of N rocks of the same mineral shows N x base. To update after a patch, edit the values below: the app and the tests read this file only.",
+  "sources": [
+    { "name": "Verse Base: mining", "url": "https://verse-base.com/topics/mining.html" },
+    { "name": "SC Signature Scanner: signature values", "url": "https://github.com/Diftic/SC_Signature_Scanner/blob/master/SignatureValue.md" },
+    { "name": "Prospector Index", "url": "https://prospectorindex.com/" }
+  ],
+  "rarities": [ "legendary", "epic", "rare", "uncommon", "common" ],
+  "ship": [
+    { "name": "Quantainium", "rs": 3170, "rarity": "legendary", "uex": { "refined": 58, "raw": 59 } },
+    { "name": "Stileron", "rs": 3185, "rarity": "legendary", "uex": { "refined": 122, "raw": 162 } },
+    { "name": "Savrilium", "rs": 3200, "rarity": "legendary", "uex": { "refined": 188, "raw": 187 } },
+    { "name": "Ouratite", "rs": 3370, "rarity": "epic", "uex": { "refined": 194, "raw": 210 } },
+    { "name": "Riccite", "rs": 3385, "rarity": "epic", "uex": { "refined": 124, "raw": 163 } },
+    { "name": "Lindinium", "rs": 3400, "rarity": "epic", "uex": { "refined": 184, "raw": 185 } },
+    { "name": "Beryl", "rs": 3540, "rarity": "rare", "uex": { "refined": 11, "raw": 12 } },
+    { "name": "Taranite", "rs": 3555, "rarity": "rare", "uex": { "refined": 73, "raw": 74 } },
+    { "name": "Borase", "rs": 3570, "rarity": "rare", "uex": { "refined": 15, "raw": 16 } },
+    { "name": "Gold", "rs": 3585, "rarity": "rare", "uex": { "refined": 33, "raw": 34 } },
+    { "name": "Bexalite", "rs": 3600, "rarity": "rare", "uex": { "refined": 13, "raw": 14 } },
+    { "name": "Laranite", "rs": 3825, "rarity": "uncommon", "uex": { "refined": 47, "raw": 48 } },
+    { "name": "Aslarite", "rs": 3840, "rarity": "uncommon", "uex": { "refined": 193, "raw": 199 } },
+    { "name": "Titanium", "rs": 3855, "rarity": "uncommon", "uex": { "refined": 75, "raw": 76 } },
+    { "name": "Tungsten", "rs": 3870, "rarity": "uncommon", "uex": { "refined": 77, "raw": 78 } },
+    { "name": "Agricium", "rs": 3885, "rarity": "uncommon", "uex": { "refined": 1, "raw": 2 } },
+    { "name": "Torite", "rs": 3900, "rarity": "uncommon", "uex": { "refined": 190, "raw": 189 } },
+    { "name": "Hephaestanite", "rs": 4180, "rarity": "common", "uex": { "refined": 39, "raw": 40 } },
+    { "name": "Tin", "rs": 4195, "rarity": "common", "uex": { "refined": 103, "raw": 176 } },
+    { "name": "Quartz", "rs": 4210, "rarity": "common", "uex": { "refined": 60, "raw": 61 } },
+    { "name": "Corundum", "rs": 4225, "rarity": "common", "uex": { "refined": 22, "raw": 23 } },
+    { "name": "Copper", "rs": 4240, "rarity": "common", "uex": { "refined": 20, "raw": 21 } },
+    { "name": "Silicon", "rs": 4255, "rarity": "common", "uex": { "refined": 100, "raw": 161 } },
+    { "name": "Iron", "rs": 4270, "rarity": "common", "uex": { "refined": 44, "raw": 45 } },
+    { "name": "Aluminum", "rs": 4285, "rarity": "common", "uex": { "refined": 5, "raw": 6 } },
+    { "name": "Ice", "rs": 4300, "rarity": "common", "uex": { "refined": null, "raw": 125 } }
+  ],
+  "ground": [
+    { "name": "Small ground deposit", "rs": 3000 },
+    { "name": "Large ground deposit", "rs": 4000 }
+  ],
+  "uexNotes": "uex: UEX Corp commodity ids (https://api.uexcorp.uk/2.0/commodities), checked 2026-11-30. refined = the refined commodity, raw = the ore / raw form sold to refineries. null = not traded on UEX in that form."
+}

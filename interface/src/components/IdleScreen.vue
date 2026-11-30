@@ -340,7 +340,7 @@ h2 {
     text-transform: none;
   }
 
-  // survol en jaune, comme les autres boutons d'action (onglets, lien SPViewer)
+  // survol en jaune, comme les autres boutons d'action (onglets)
   &:hover {
     border-color: var(--amber);
     color: var(--amber);

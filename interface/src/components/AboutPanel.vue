@@ -20,6 +20,7 @@ const CREDITS = [
   { what: 'Telemetry schema', who: 'Sokren — sc-telemetry-deck', url: 'https://github.com/Sokren/sc-telemetry-deck', note: 'pioneering work on the game\'s telemetry interface (the schema itself is read from your game install)' },
   { what: 'Ship data', who: 'Star Citizen Wiki API', url: 'https://api.star-citizen.wiki', note: 'names, speeds, rotation rates, fuel' },
   { what: 'Ship accelerations', who: 'SPViewer', url: 'https://www.spviewer.eu', note: 'community-measured G values' },
+  { what: 'Commodity prices', who: 'UEX Corp', url: 'https://uexcorp.space', note: 'community-reported sell prices, inventory and demand (Mining › Market and Cargo)' },
   { what: 'Critical alert sound', who: 'Lyubomir Ikonomov — Freesound', url: 'https://freesound.org/s/787777/', note: '“warning”' },
   { what: 'Warning alert sound', who: 'Mixkit', url: 'https://mixkit.co/', note: '“Mechanical gas release alert”' },
   { what: 'Fonts', who: 'Oxanium, Chakra Petch', url: 'https://fontsource.org', note: 'SIL Open Font License 1.1' },

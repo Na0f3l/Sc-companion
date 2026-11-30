@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Page principale : choisit les écrans selon le contexte du personnage (à pied / aux commandes).
-import { computed, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch, watchEffect } from 'vue'
 import { ACT, VEH, annunciator, bool, connect, demo, demoView, exitDemo, has, link, showDemo, source, str } from './telemetry'
 import { alertLevel } from './alerts'
 import { soundOn, soundUnlocked, toggleSound } from './sound'
@@ -20,6 +20,8 @@ import SessionsPanel from './components/SessionsPanel.vue'
 import DataUpdate from './components/DataUpdate.vue'
 import MobileConnect from './components/MobileConnect.vue'
 import { shipName } from './ships'
+// Mining Signature Finder : chargé seulement à la première ouverture (composant + données)
+const MiningPanel = defineAsyncComponent(() => import('./components/MiningPanel.vue'))
 
 // Toujours connecté au service (sans service, simples tentatives de reconnexion). ?demo dans l'adresse ouvre la
 // démo d'emblée (lien à partager, page hébergée sans service) ; elle se ferme seule si le jeu est en partie.
@@ -31,6 +33,8 @@ onMounted(() => {
   if (q.has('demo')) showDemo('ship')
   if (q.has('sessions')) openSessions()
   if (q.has('mobile')) void mobile.value?.open()
+  // ?mining : gardé dans l'adresse (tablette / téléphone dédié au minage : un favori qui rouvre l'outil)
+  if (q.has('mining')) mining.value = true
   if (q.has('sessions') || q.has('mobile')) history.replaceState(null, '', location.pathname)
 })
 
@@ -81,6 +85,7 @@ function pickTab(view: 'foot' | 'ship'): void {
 // sinon ce clic-là coupait le son. Disparaît au clic, ou dès que l'audio est déverrouillé (touche clavier).
 const soundGate = ref(true)
 const showGate = computed(() => soundGate.value && soundOn.value && !soundUnlocked.value)
+const mining = ref(false)
 const soundLabel = computed(() => (!soundOn.value ? 'Sound off' : soundUnlocked.value ? 'Sound on' : 'Click to enable sound'))
 const IDLE_LABEL: Record<string, string> = { link: 'No link', offline: 'Game not running', menu: 'Main menu', loading: 'Loading', notelemetry: 'No telemetry' }
 // ?rocks : garde l'écran d'attente (et son mini-jeu) même en partie, pour y jouer sur un autre appareil.
@@ -153,6 +158,13 @@ const TABS = [
             <path d="M11 18h2" />
           </svg>
         </button>
+        <!-- Mining Signature Finder : signatures radar des minerais, utilisable sans le jeu -->
+        <button type="button" class="test icon" :class="{ on: mining }" title="Mining signatures" aria-label="Mining signatures" @click="mining = true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3 18 9 12 21 6 9Z" />
+            <path d="M6 9h12M9.5 9 12 21l2.5-12" />
+          </svg>
+        </button>
         <!-- Sessions enregistrées : analyse (panneau Sessions) -->
         <button type="button" class="test icon" title="Sessions" aria-label="Sessions" @click="openSessions">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -166,10 +178,9 @@ const TABS = [
 
     <ShipInfo ref="shipInfo" :anchor="gameCtx === 'vol' ? ctxEl : undefined" :ship="gameCtx === 'vol' ? shipClass : ''" />
     <SessionsPanel />
+    <MiningPanel v-if="mining" @close="mining = false" />
     <AlertOverlay />
     <MemoryBar />
-    <!-- crédit SPViewer (source des données vaisseaux), onglet posé sur la bande mémoire, en bas à droite -->
-    <a class="spv" href="https://www.spviewer.eu" target="_blank" rel="noopener">Ship data by <b>SPViewer</b> <span aria-hidden="true">↗</span></a>
 
     <!-- Onglets : en direct, ils suivent le jeu ; aux commandes, Player montre l'état du personnage ; en démo, on choisit -->
     <nav v-if="!idle" class="tabs" aria-label="Screens">
@@ -219,7 +230,7 @@ const TABS = [
   gap: 18px;
   max-width: 1180px;
   margin: 0 auto;
-  // en bas : la place de la bande mémoire fixe (50 px), du lien SPViewer + marge
+  // en bas : la place de la bande mémoire fixe (50 px) + marge
   padding: 20px max(16px, env(safe-area-inset-right)) 100px max(16px, env(safe-area-inset-left));
 }
 
@@ -522,53 +533,11 @@ const TABS = [
   }
 }
 
-// Lien SPViewer : fixé au-dessus de la bande mémoire (50 px), sous elle quand son détail est déplié (z-index 50)
-.spv {
-  position: fixed;
-  right: env(safe-area-inset-right, 0px); // collé au bord de l'écran : se détache du contenu
-  // collé à la bande mémoire (50 px + sa bordure du haut) : un onglet posé dessus, sans bordure basse
-  bottom: calc(51px + env(safe-area-inset-bottom, 0px));
-  z-index: 40;
-  padding: 4px 9px 3px 12px;
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  border-right: 0;
-  clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px); // coin haut gauche coupé, comme les onglets
-  @include bevel-edges(8px, $br: false);
-  background: var(--panel);
-  color: var(--muted);
-  font: 500 10px var(--font-ui);
-  letter-spacing: 0.06em;
-  text-decoration: none;
-
-  b {
-    color: var(--text);
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
-
-  // survol en jaune, comme les onglets
-  &:hover {
-    border-color: var(--amber);
-    color: var(--amber);
-
-    b {
-      color: var(--amber);
-    }
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--amber);
-    outline-offset: 1px;
-  }
-}
-
 // ---- Téléphone : en-tête sur une ligne, marges et onglets réduits ----
 @include phone {
   .page {
     gap: 8px;
-    // en bas : bande mémoire (50 px) + crédit SPViewer posé dessus
+    // en bas : bande mémoire (50 px) + marge
     padding: 8px max(8px, env(safe-area-inset-right)) 84px max(8px, env(safe-area-inset-left));
   }
 

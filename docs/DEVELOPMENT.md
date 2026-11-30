@@ -52,6 +52,28 @@ Set the version in `interface/package.json`, then run `node scripts/release.mjs`
 
 Injuries, deaths, kills, contracts and server changes come from `Game.log`, not from telemetry.
 
+## Mining signatures
+
+The Signature finder reads `interface/src/data/mining.json`: base RS per mineral, rarity, game version and sources. It also holds the FPS / ROC ground deposit values (3000 / 4000 RS), not shown in the app for now. After a patch, edit the values there and bump `gameVersion`; nothing else needs to change. The calculations (multiples, reverse lookup, input parsing, clipboard format) live in `interface/src/mining.ts`, independent of the UI, and are covered by `npm test` in `interface/` (Node's built-in test runner, no extra dependency).
+
+Automatic lookup isn't possible today: the game's telemetry schema has no radar scan, signature or mining fields (checked against the schema extracted from LIVE 4.10).
+
+## Market data (UEX Corp)
+
+Market reads a **local snapshot** of [UEX Corp](https://uexcorp.space/api/documentation/) prices, the same way ship data works: prices move little between game patches, so there's no call when the screens open, and it works offline.
+
+- **Snapshot**: `interface/public/data/market.json` (~125 KB) ships with the app, regenerated with `npm run market` in `service/`. *Update prices* in the app writes a newer copy to `%LOCALAPPDATA%\SC Companion\market.json`; the service serves whichever is newer (`GET /uex/market`). Without the service (hosted preview), the interface reads the static copy directly.
+- **Update check**: at startup the service makes one call to `game_versions` (84 bytes). If UEX tracks another game version than the snapshot, the update button turns amber (`GET /uex/status`). Nothing else is fetched automatically.
+- **Update** (`POST /uex/update`): 6 public requests, no key, at least 1 s apart, 20 s timeout each (UEX allows 120 per minute). On failure the current snapshot stays.
+- **Endpoints used**: `commodities_prices_all` (sell prices, inventory level, reported stock and forecast demand at trade terminals), `commodities_raw_prices_all` (raw ore prices at refineries), `terminals` (location, in-game availability), `commodities`, `commodities_status` (inventory level names), `game_versions`. Responses are trimmed to the fields used.
+- **Price age**: judged against the snapshot date, so an older snapshot stays usable. Refined prices are fresh (median 2 days in the 30 Nov 2026 snapshot) but refinery raw-ore prices are rarely reported (median 47 days), which is why the age filter defaults to "Any age" and old prices are flagged instead of hidden.
+- `service/src/uex.ts` keeps every commodity, so salvage, trading or refinery tools can reuse it later.
+- **Ore mapping**: `interface/src/data/mining.json` gives each ore its UEX commodity ids (`uex.refined`, `uex.raw`; `null` when UEX doesn't trade that form, like refined Ice). They were matched by name and checked by hand, because UEX's own links between raw and refined forms are incomplete.
+- **Calculations** (`interface/src/market.ts`, tested): offers sorted by price with filters; revenue = SCU × price (gross, never called profit); "one stop for all your targets" (`singleStops`) ranks terminals by how many of the targets they buy, then by price. Inventory and demand are kept in the snapshot (and in `market.ts`) but not shown: they change too fast for a snapshot to be useful. The game's telemetry has no cargo or inventory fields (checked against the LIVE 4.10 schema).
+- **Sell route** (`interface/src/route.ts`, tested): an ordered list of terminals with what to sell at each, stored in the settings with each terminal's name and location so it displays without the market data. It's managed in the compact corner box (`RouteList.vue`), opened from Market. Adding a terminal already on the route merges its goods. Stops are reordered with pointer events (mouse and touch alike), not HTML drag and drop, which doesn't work on touch screens.
+
+Tests: `npm test` in `interface/` and in `service/`.
+
 ## Ship data
 
 Stored in `interface/public/data/`, regenerated with `npm run ships` in `service/`. When the wiki announces a new game version, the interface's *Update ship data* button refreshes it without a rebuild.

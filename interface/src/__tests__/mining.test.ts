@@ -1,0 +1,122 @@
+// Tests du Mining Signature Finder : `npm test` dans interface/ (Node exécute le TypeScript directement).
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { RARITIES, byRarity, clampMax, clipboardLine, clipboardText, identify, multiples, parseSignature, type Mineral, type Signature } from '../mining.ts'
+import data from '../data/mining.json' with { type: 'json' }
+
+const ship = data.ship as Mineral[]
+const ground = data.ground as Signature[]
+const iron = ship.find((m) => m.name === 'Iron')!
+
+// ---- Données ----
+test('dataset: valid, unique entries', () => {
+  const names = new Set<string>()
+  const values = new Set<number>()
+  for (const m of ship) {
+    assert.ok(Number.isInteger(m.rs) && m.rs > 0, `${m.name}: rs`)
+    assert.ok((RARITIES as readonly string[]).includes(m.rarity), `${m.name}: rarity`)
+    assert.ok(!names.has(m.name), `${m.name}: duplicate name`)
+    assert.ok(!values.has(m.rs), `${m.name}: duplicate base RS`)
+    names.add(m.name)
+    values.add(m.rs)
+  }
+  // identifiants UEX : entiers positifs ou null, au moins une forme, jamais deux minerais sur le même id
+  const uexIds = new Set<number>()
+  for (const m of ship) {
+    const ids = [m.uex?.refined, m.uex?.raw]
+    assert.ok(ids.every((v) => v === null || (Number.isInteger(v) && v! > 0)), `${m.name}: uex ids`)
+    assert.ok(ids.some((v) => v !== null), `${m.name}: no uex id`)
+    for (const v of ids) if (v !== null) {
+      assert.ok(!uexIds.has(v!), `${m.name}: uex id ${v} reused`)
+      uexIds.add(v!)
+    }
+  }
+  assert.equal(ship.length, 26)
+  assert.deepEqual(data.rarities, [...RARITIES])
+  assert.deepEqual(ground.map((g) => g.rs), [3000, 4000])
+})
+
+// ---- Multiples ----
+test('multiples: Iron 1 to 10 rocks', () => {
+  assert.deepEqual(multiples(iron.rs), [4270, 8540, 12810, 17080, 21350, 25620, 29890, 34160, 38430, 42700])
+})
+
+test('multiples: configurable maximum, clamped', () => {
+  assert.deepEqual(multiples(4270, 3), [4270, 8540, 12810])
+  assert.equal(multiples(4270, 0).length, 1)
+  assert.equal(multiples(4270, 1000).length, 30)
+  assert.equal(multiples(4270, Number.NaN).length, 10)
+  assert.equal(clampMax(4.6), 5)
+})
+
+test('multiples: invalid base gives nothing', () => {
+  assert.deepEqual(multiples(0), [])
+  assert.deepEqual(multiples(-4270), [])
+  assert.deepEqual(multiples(42.5), [])
+})
+
+// ---- Recherche inverse ----
+test('identify: exact match', () => {
+  const r = identify(12810, ship)
+  assert.equal(r.length, 1)
+  assert.equal(r[0]!.item.name, 'Iron')
+  assert.equal(r[0]!.rocks, 3)
+})
+
+test('identify: single rock is its base signature', () => {
+  assert.deepEqual(identify(3170, ship).map((m) => [m.item.name, m.rocks]), [['Quantainium', 1]])
+})
+
+test('identify: ambiguous signatures return every match', () => {
+  // 19200 = 6 × 3200 (Savrilium) = 5 × 3840 (Aslarite)
+  assert.deepEqual(identify(19200, ship).map((m) => [m.item.name, m.rocks]), [['Aslarite', 5], ['Savrilium', 6]])
+  // 38700 = 10 × 3870 (Tungsten) = 9 × 4300 (Ice)
+  assert.deepEqual(identify(38700, ship).map((m) => [m.item.name, m.rocks]), [['Ice', 9], ['Tungsten', 10]])
+  // ground deposits: 12000 = 4 × 3000 = 3 × 4000
+  assert.deepEqual(identify(12000, ground).map((m) => m.rocks), [3, 4])
+})
+
+test('identify: respects the maximum rock count', () => {
+  assert.equal(identify(38700, ship, 9).length, 1) // Tungsten ×10 is out of range
+  assert.equal(identify(42700, ship, 9).length, 0)
+  assert.equal(identify(42700, ship, 10).length, 1)
+})
+
+test('identify: no exact match', () => {
+  assert.deepEqual(identify(12811, ship), [])
+  assert.deepEqual(identify(1000, ship), []) // below any single rock
+})
+
+test('identify: invalid inputs', () => {
+  for (const v of [0, -4270, 4270.5, Number.NaN, Number.POSITIVE_INFINITY]) assert.deepEqual(identify(v, ship), [], String(v))
+})
+
+// ---- Saisie ----
+test('parseSignature: accepted formats', () => {
+  assert.equal(parseSignature('12810'), 12810)
+  assert.equal(parseSignature(' 12 810 '), 12810)
+  assert.equal(parseSignature('12,810'), 12810)
+  assert.equal(parseSignature('12.810'), 12810)
+  assert.equal(parseSignature('RS 12810'), 12810)
+  assert.equal(parseSignature('rs: 4270'), 4270)
+  assert.equal(parseSignature('4270 RS'), 4270)
+  assert.equal(parseSignature('1,234,567'), 1234567)
+})
+
+test('parseSignature: rejected inputs', () => {
+  for (const v of ['', '   ', 'abc', '-4270', '0', '12.5', '4270.5', '12,81', '1e4', '12 81 0', 'Infinity']) assert.equal(parseSignature(v), null, JSON.stringify(v))
+})
+
+// ---- Presse-papiers ----
+test('clipboard: compact format', () => {
+  assert.equal(clipboardLine(iron, 4), 'Iron RS: 4270, 8540, 12810, 17080')
+  assert.equal(clipboardText([iron, { name: 'Gold', rs: 3585 }], 2), 'Iron RS: 4270, 8540\nGold RS: 3585, 7170')
+  assert.equal(clipboardText([]), '')
+})
+
+// ---- Tri ----
+test('byRarity: rarest first, alphabetical inside', () => {
+  const g = byRarity(ship)
+  assert.deepEqual(g.map((x) => x.rarity), [...RARITIES])
+  assert.deepEqual(g[0]!.items.map((m) => m.name), ['Quantainium', 'Savrilium', 'Stileron'])
+})
