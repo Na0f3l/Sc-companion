@@ -19,13 +19,16 @@ const emit = defineEmits<{ close: [] }>()
 const SHIP = data.ship as Mineral[]
 // salvage : panneaux et débris d'épave (pas de rareté, pas de prix UEX ni de lieux) ciblables comme les minerais
 const SALVAGE = data.salvage as (Signature & { note: string })[]
+// gisements au sol (gemmes à pied / au ROC) : amas de 10 à 25, d'où des valeurs comme 39000 = 13 × 3000
+const GROUND = data.ground as (Signature & { note: string })[]
 type Sig = Signature & { rarity?: Rarity; note?: string }
-const ALL: Sig[] = [...SHIP, ...SALVAGE]
+const ALL: Sig[] = [...SHIP, ...GROUND, ...SALVAGE]
+const isGround = (x: Sig) => GROUND.some((g) => g.name === x.name)
 const BY_NAME = new Map(ALL.map((m) => [m.name, m]))
 const isMineral = (x: Sig): x is Mineral => !!x.rarity
 const RARITY_LABEL: Record<Rarity, string> = { legendary: 'Legendary', epic: 'Epic', rare: 'Rare', uncommon: 'Uncommon', common: 'Common' }
-const cls = (x: Sig) => `r-${x.rarity ?? 'salvage'}`
-const label = (x: Sig) => (x.rarity ? RARITY_LABEL[x.rarity] : 'Salvage')
+const cls = (x: Sig) => `r-${x.rarity ?? (isGround(x) ? 'ground' : 'salvage')}`
+const label = (x: Sig) => (x.rarity ? RARITY_LABEL[x.rarity] : isGround(x) ? 'Hand / ROC' : 'Salvage')
 
 // Market et Cargo (prix UEX Corp) : chargés seulement quand on ouvre leur onglet ; Prospecting reste hors ligne
 const MarketView = defineAsyncComponent(() => import('./MarketView.vue'))
@@ -131,7 +134,8 @@ const groups = computed(() =>
   m.sort === 'rarity'
     ? [
         ...byRarity(filtered.value.filter(isMineral)).map((g) => ({ key: g.rarity as string, label: RARITY_LABEL[g.rarity], items: g.items as Sig[] })),
-        { key: 'salvage', label: 'Salvage', items: byName(filtered.value.filter((x) => !isMineral(x))) },
+        { key: 'ground', label: 'Ground (hand / ROC)', items: filtered.value.filter(isGround) },
+        { key: 'salvage', label: 'Salvage', items: byName(filtered.value.filter((x) => !isMineral(x) && !isGround(x))) },
       ].filter((g) => g.items.length)
     : [{ key: 'all', label: '', items: byName(filtered.value) }],
 )
@@ -144,7 +148,7 @@ function toggle(name: string): void {
 // cibles affichées du plus rare au plus commun
 const targets = computed<Sig[]>(() => {
   const list = m.targets.map((n) => BY_NAME.get(n)).filter((x): x is Sig => !!x)
-  return [...byRarity(list.filter(isMineral)).flatMap((g) => g.items), ...byName(list.filter((x) => !isMineral(x)))]
+  return [...byRarity(list.filter(isMineral)).flatMap((g) => g.items), ...list.filter(isGround), ...byName(list.filter((x) => !isMineral(x) && !isGround(x)))]
 })
 
 // ---- Presets ----
@@ -483,6 +487,9 @@ const matches = computed(() => (rs.value ? identify(rs.value, ALL, m.max) : []))
 }
 .r-salvage {
   --r: #d9a066;
+}
+.r-ground {
+  --r: #8fd18a;
 }
 
 button:focus-visible,

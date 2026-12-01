@@ -135,3 +135,9 @@ test('salvage: panels at 2000, debris by hull size, multiples without rarity cap
   assert.deepEqual(identify(8000, salvage).map((m) => [m.item.name, m.rocks]), [['Salvage panel', 4]])
   assert.equal(rocksFor(salvage[0]!, 8), 8)
 })
+
+test('ground deposits: clusters of up to 25 gems, whatever the setting (39000 = 13 × 3000)', () => {
+  assert.deepEqual(identify(39000, ground, 8).map((m) => [m.item.name, m.rocks]), [['Small ground deposit', 13]])
+  assert.deepEqual(identify(54000, ground, 8).map((m) => [m.item.name, m.rocks]), [['Small ground deposit', 18]])
+  assert.equal(identify(78000, ground).length, 0) // 26 × 3000 : hors amas ; 19.5 × 4000 : non entier
+})

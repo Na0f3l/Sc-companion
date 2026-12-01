@@ -93,6 +93,31 @@ onMounted(() => void loadBlueprints())
     <div v-else class="cols">
       <!-- catalogue : recherche par nom, type ou matériau -->
       <aside class="catalog" aria-label="Blueprints">
+        <!-- liste de fabrication (quantités, retrait), au-dessus de la recherche -->
+        <header v-if="c.list.length" class="h">
+          <h3>Build list</h3>
+          <span class="meta">{{ total!.count }} item{{ total!.count === 1 ? '' : 's' }} · {{ duration(total!.time) }}</span>
+          <button type="button" class="link" @click="c.list = []">Clear</button>
+        </header>
+        <ul v-if="c.list.length" class="build">
+          <li v-for="it in c.list" :key="it.id" :class="{ gone: !byId.get(it.id) }">
+            <span class="qty">
+              <button type="button" aria-label="Fewer" @click="bump(it.id, -1)">−</button>
+              <input :value="it.qty" type="text" inputmode="numeric" aria-label="Quantity" @change="setQty(it.id, ($event.target as HTMLInputElement).value)" />
+              <button type="button" aria-label="More" @click="bump(it.id, 1)">+</button>
+            </span>
+            <template v-if="byId.get(it.id)">
+              <span class="name">{{ byId.get(it.id)!.name }}<em v-if="byId.get(it.id)!.variant"> {{ byId.get(it.id)!.variant }}</em></span>
+              <small>{{ sub(byId.get(it.id)!) }}<template v-if="!byId.get(it.id)!.free"> · blueprint needed</template></small>
+            </template>
+            <template v-else>
+              <span class="name">{{ it.id }}</span>
+              <small>No longer in the game data</small>
+            </template>
+            <button type="button" class="rm" :aria-label="`Remove ${byId.get(it.id)?.name ?? it.id}`" title="Remove" @click="remove(it.id)">✕</button>
+          </li>
+        </ul>
+
         <input v-model="c.query" class="search" type="search" placeholder="Name, type or material…" aria-label="Search blueprints" autocomplete="off" spellcheck="false" />
         <select v-model="c.type" aria-label="Type">
           <option value="">All types</option>
@@ -103,7 +128,13 @@ onMounted(() => void loadBlueprints())
           <li v-for="b in found.slice(0, SHOWN)" :key="b.id" class="bp" :class="{ on: inList(b.id) }">
             <span class="name">{{ b.name }}<em v-if="b.variant"> {{ b.variant }}</em></span>
             <small>{{ sub(b) }}</small>
+            <span v-if="inList(b.id)" class="qty">
+              <button type="button" aria-label="Fewer" @click="bump(b.id, -1)">−</button>
+              <input :value="c.list.find((x) => x.id === b.id)!.qty" type="text" inputmode="numeric" :aria-label="`Quantity of ${b.name}`" @change="setQty(b.id, ($event.target as HTMLInputElement).value)" />
+              <button type="button" aria-label="More" @click="bump(b.id, 1)">+</button>
+            </span>
             <input
+              v-else
               :value="qtyOf(b.id)"
               type="text"
               inputmode="numeric"
@@ -111,7 +142,8 @@ onMounted(() => void loadBlueprints())
               @change="setPending(b.id, ($event.target as HTMLInputElement).value)"
               @keydown.enter="setPending(b.id, ($event.target as HTMLInputElement).value); add(b.id)"
             />
-            <button type="button" class="add" :title="`Add ${b.name} to your build list`" @click="add(b.id)">Add</button>
+            <button v-if="inList(b.id)" type="button" class="rm" :aria-label="`Remove ${b.name}`" title="Remove from your build list" @click="remove(b.id)">✕</button>
+            <button v-else type="button" class="add" :title="`Add ${b.name} to your build list`" @click="add(b.id)">Add</button>
           </li>
           <li v-if="found.length > SHOWN" class="more">{{ found.length - SHOWN }} more: refine your search.</li>
           <li v-if="!found.length" class="more">No blueprint matches.</li>
@@ -119,33 +151,8 @@ onMounted(() => void loadBlueprints())
       </aside>
 
       <section class="plan" aria-label="Build list">
-        <p v-if="!c.list.length" class="empty">Pick what you want to craft, set the quantity, then Add. The materials add up here, and the ship ores join your Prospecting targets and your Market ores.</p>
+        <p v-if="!c.list.length" class="empty">Search what you want to craft on the left, set the quantity, then Add. The materials add up here with where to mine them, and the ship ores join your Prospecting targets and your Market ores.</p>
         <template v-else>
-          <!-- liste de fabrication -->
-          <header class="h">
-            <h3>Build list</h3>
-            <span class="meta">{{ total!.count }} item{{ total!.count === 1 ? '' : 's' }} · {{ duration(total!.time) }} crafting</span>
-            <button type="button" class="link" @click="c.list = []">Clear</button>
-          </header>
-          <ul class="build">
-            <li v-for="it in c.list" :key="it.id" :class="{ gone: !byId.get(it.id) }">
-              <span class="qty">
-                <button type="button" aria-label="Fewer" @click="bump(it.id, -1)">−</button>
-                <input :value="it.qty" type="text" inputmode="numeric" aria-label="Quantity" @change="setQty(it.id, ($event.target as HTMLInputElement).value)" />
-                <button type="button" aria-label="More" @click="bump(it.id, 1)">+</button>
-              </span>
-              <template v-if="byId.get(it.id)">
-                <span class="name">{{ byId.get(it.id)!.name }}<em v-if="byId.get(it.id)!.variant"> {{ byId.get(it.id)!.variant }}</em></span>
-                <small>{{ sub(byId.get(it.id)!) }}<template v-if="!byId.get(it.id)!.free"> · blueprint needed</template></small>
-              </template>
-              <template v-else>
-                <span class="name">{{ it.id }}</span>
-                <small>No longer in the game data</small>
-              </template>
-              <button type="button" class="rm" :aria-label="`Remove ${byId.get(it.id)?.name ?? it.id}`" title="Remove" @click="remove(it.id)">✕</button>
-            </li>
-          </ul>
-
           <!-- matériaux : minerais de vaisseau (signatures), puis le reste -->
           <header class="h">
             <h3>Materials</h3>
@@ -269,6 +276,60 @@ onMounted(() => void loadBlueprints())
 .count {
   @include label;
   font-size: 9px;
+}
+
+// liste de fabrication en haut de la colonne : défile seule si elle est longue, la recherche reste visible
+.catalog .h {
+  margin-top: 0;
+}
+
+.catalog .build {
+  flex-shrink: 0;
+  max-height: 34vh;
+  margin-bottom: 6px;
+  overflow: auto;
+
+  li {
+    gap: 0 8px;
+    padding: 4px 6px;
+  }
+
+  .name {
+    font-size: 12px;
+  }
+
+  small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+// résultat déjà dans la liste : mêmes − n + et ✕ que la liste
+.results .qty {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  height: 24px;
+
+  input {
+    width: 32px;
+    height: 24px;
+  }
+}
+
+.results .rm {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--red);
+  }
 }
 
 .results {

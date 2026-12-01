@@ -12,6 +12,7 @@ export type Rarity = (typeof RARITIES)[number]
 export interface Signature {
   name: string
   rs: number // signature d'un seul rocher / gisement
+  maxRocks?: number // taille d'amas maximale connue (gisements au sol : 25), indépendante du réglage
 }
 export interface Mineral extends Signature {
   rarity: Rarity
@@ -34,9 +35,12 @@ export const clampMax = (n: number): number =>
  */
 export const CLUSTER_MAX: Record<Rarity, number> = { legendary: 2, epic: 3, rare: 4, uncommon: 5, common: 6 }
 
-/** Nombre de rochers à afficher / chercher pour une signature : le réglage, plafonné par la rareté si connue. */
+/**
+ * Nombre de rochers à afficher / chercher pour une signature : sa taille d'amas propre si elle est connue (gisements au
+ * sol : 10 à 25 gemmes, données du jeu), sinon le réglage, plafonné par la rareté si connue.
+ */
 export const rocksFor = (s: Signature & { rarity?: Rarity }, max: number = MAX_ROCKS_DEFAULT): number =>
-  Math.min(clampMax(max), s.rarity ? CLUSTER_MAX[s.rarity] : MAX_ROCKS_LIMIT)
+  s.maxRocks ?? Math.min(clampMax(max), s.rarity ? CLUSTER_MAX[s.rarity] : MAX_ROCKS_LIMIT)
 
 /** Signatures de 1 à max rochers : clusterRS = baseRS × rockCount. */
 export function multiples(base: number, max: number = MAX_ROCKS_DEFAULT): number[] {

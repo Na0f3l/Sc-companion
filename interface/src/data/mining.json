@@ -38,8 +38,8 @@
     { "name": "Ice", "rs": 4300, "rarity": "common", "uex": { "refined": null, "raw": 125 } }
   ],
   "ground": [
-    { "name": "Small ground deposit", "rs": 3000 },
-    { "name": "Large ground deposit", "rs": 4000 }
+    { "name": "Small ground deposit", "rs": 3000, "maxRocks": 25, "note": "Gems mined by hand or with a ROC (Hadanite, Dolivine, Aphorite…). Clusters of 10 to 25 in the game data. Same value as capital wreck debris: on the ground, it's a deposit" },
+    { "name": "Large ground deposit", "rs": 4000, "maxRocks": 25, "note": "Gems mined by hand or with a ROC. Clusters of 10 to 25 in the game data" }
   ],
   "salvageNotes": "Salvage signatures from SC Signature Scanner (game data extracted for 4.7; panels unchanged since 4.6). A field of N panels or pieces shows N x the value.",
   "salvage": [

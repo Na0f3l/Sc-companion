@@ -90,16 +90,16 @@ const OLD = 7 * 86_400 // au-delà, le prix est signalé comme ancien
 const old = (updated: number | null) => updated === null || at.value - updated > OLD
 
 onMounted(() => void loadMarket())
+// onglets Mine / Sell (juste au-dessus des filtres, dans les deux modes) : où miner, ou où vendre ce minerai
+const MODES = [
+  { key: 'mine', label: 'Mine' },
+  { key: 'sell', label: 'Sell' },
+] as const
 // (en mode Mine, les prix ne servent pas, mais ils restent chargés pour repasser sur Sell sans attente)
 </script>
 
 <template>
   <div class="mk">
-    <!-- Mine : où miner ce minerai ; Sell : où le vendre. Les deux ajoutent des arrêts à la même route -->
-    <div class="modes" role="group" aria-label="Mode">
-      <button v-for="md in (['mine', 'sell'] as const)" :key="md" type="button" :class="{ on: f.mode === md }" :aria-pressed="f.mode === md" @click="f.mode = md">{{ md === 'mine' ? 'Mine' : 'Sell' }}</button>
-    </div>
-
     <!-- choix du minerai et de sa forme -->
     <div class="pick">
       <div v-if="targets.length" class="chips" aria-label="Your ores">
@@ -131,6 +131,7 @@ onMounted(() => void loadMarket())
         <b class="name">{{ ore.name }}</b>
         <span class="sum"><span class="cur"><small>Signature</small>RS {{ ore.rs }}</span></span>
       </div>
+      <div class="modes" role="tablist" aria-label="Mode"><button v-for="md in MODES" :key="md.key" type="button" role="tab" :class="{ on: f.mode === md.key }" :aria-selected="f.mode === md.key" @click="f.mode = md.key">{{ md.label }}</button></div>
       <HotspotList :material="materialOf(f.mineral)" :limit="10" />
       <p class="hint">Locations from the game data (Star Citizen Wiki). + Route adds a mining stop before your sell stops.</p>
     </template>
@@ -145,6 +146,7 @@ onMounted(() => void loadMarket())
         <small class="unit">aUEC / SCU</small>
       </span>
     </div>
+    <div class="modes" role="tablist" aria-label="Mode"><button v-for="md in MODES" :key="md.key" type="button" role="tab" :class="{ on: f.mode === md.key }" :aria-selected="f.mode === md.key" @click="f.mode = md.key">{{ md.label }}</button></div>
 
     <MarketFilters price />
 
@@ -215,18 +217,27 @@ onMounted(() => void loadMarket())
   container-type: inline-size;
 }
 
+// onglets : posés sur un trait qui court sur toute la largeur ; l'onglet actif s'ouvre dessus (pas de trait sous lui)
 .modes {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  margin-bottom: -4px; // collé à ce qu'il ouvre
+  padding-left: 8px;
+  border-bottom: 1px solid var(--cyan-dim);
 
   button {
-    height: 26px;
-    padding: 0 16px;
+    @include bevel-edges(6px, false);
+    position: relative;
+    bottom: -1px;
+    height: 30px;
+    padding: 0 22px;
     border: 1px solid var(--line);
+    border-bottom: 0;
+    clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px);
     background: var(--panel);
     color: var(--muted);
     font: 600 11px var(--font-num);
-    letter-spacing: 0.14em;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
     cursor: pointer;
 
@@ -235,9 +246,11 @@ onMounted(() => void loadMarket())
     }
 
     &.on {
-      border-color: var(--cyan);
-      background: color-mix(in srgb, var(--cyan) 14%, var(--panel));
+      border-color: var(--cyan-dim);
+      background: color-mix(in srgb, var(--cyan) 12%, var(--bg));
       color: var(--cyan);
+      // efface le trait de base sous l'onglet actif
+      box-shadow: 0 1px 0 color-mix(in srgb, var(--cyan) 12%, var(--bg));
     }
   }
 }
@@ -487,13 +500,17 @@ onMounted(() => void loadMarket())
   align-items: center;
   gap: 6px 20px;
   padding: 10px 14px;
-  border-left: 3px solid var(--cyan);
-  background: color-mix(in srgb, var(--cyan) 7%, var(--bg));
+  // mis en avant : cadre ambre (coins coupés tracés aussi), liseré épais, fond dégradé
+  @include bevel-edges(8px);
+  position: relative;
+  border: 1px solid var(--amber);
+  border-left: 4px solid var(--amber);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--amber) 16%, var(--bg)), color-mix(in srgb, var(--amber) 5%, var(--bg)) 70%);
 
   .loc small {
     display: block;
     @include label;
-    color: var(--cyan);
+    color: var(--amber);
     font-size: 9px;
 
     &.path {
