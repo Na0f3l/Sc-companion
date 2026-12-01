@@ -3,7 +3,7 @@
 // Un rocher a une signature radar (RS) de base selon son minerai ; un amas de N rochers du même minerai
 // affiche N × base. Les multiples sont des repères MATHÉMATIQUES : rien ne garantit qu'un amas de cette
 // taille existe dans le jeu, et une correspondance n'est jamais une identification certaine (amas mixtes,
-// autres objets…). Pas de limite de taille d'amas par rareté codée ici : non vérifiée.
+// autres objets…). Taille d'amas plafonnée par rareté (CLUSTER_MAX, données du jeu).
 // Syntaxe TypeScript « effaçable » uniquement (pas d'enum) : Node exécute les tests sans compilation.
 
 export const RARITIES = ['legendary', 'epic', 'rare', 'uncommon', 'common'] as const
@@ -22,10 +22,21 @@ export interface Mineral extends Signature {
 /** Bornes du nombre de rochers affichés / cherchés (réglage « max »). */
 export const MAX_ROCKS_MIN = 1
 export const MAX_ROCKS_LIMIT = 30
-export const MAX_ROCKS_DEFAULT = 10
+export const MAX_ROCKS_DEFAULT = 8
 
 export const clampMax = (n: number): number =>
   Number.isFinite(n) ? Math.min(MAX_ROCKS_LIMIT, Math.max(MAX_ROCKS_MIN, Math.round(n))) : MAX_ROCKS_DEFAULT
+
+/**
+ * Plus grand amas possible en minage vaisseau, par rareté. Données du jeu 4.10.3 (Star Citizen Wiki, « clustering »
+ * des roches MineableRock_Asteroid… / Surface…) : legendary 2, epic 2-3, rare 2-4, uncommon 3-5, common 4-6.
+ * Les multiples plus petits restent affichés : un amas entamé, ou dont une roche est hors de portée, en montre moins.
+ */
+export const CLUSTER_MAX: Record<Rarity, number> = { legendary: 2, epic: 3, rare: 4, uncommon: 5, common: 6 }
+
+/** Nombre de rochers à afficher / chercher pour une signature : le réglage, plafonné par la rareté si connue. */
+export const rocksFor = (s: Signature & { rarity?: Rarity }, max: number = MAX_ROCKS_DEFAULT): number =>
+  Math.min(clampMax(max), s.rarity ? CLUSTER_MAX[s.rarity] : MAX_ROCKS_LIMIT)
 
 /** Signatures de 1 à max rochers : clusterRS = baseRS × rockCount. */
 export function multiples(base: number, max: number = MAX_ROCKS_DEFAULT): number[] {
@@ -44,14 +55,13 @@ export interface Match<T extends Signature> {
  * Plusieurs résultats possibles (ex. 19200 = 6 × 3200 = 5 × 3840) : tous sont rendus, du plus petit amas
  * au plus grand. Entrée invalide (non entière, ≤ 0) : aucun résultat.
  */
-export function identify<T extends Signature>(rs: number, list: readonly T[], max: number = MAX_ROCKS_DEFAULT): Match<T>[] {
+export function identify<T extends Signature & { rarity?: Rarity }>(rs: number, list: readonly T[], max: number = MAX_ROCKS_DEFAULT): Match<T>[] {
   if (!Number.isInteger(rs) || rs <= 0) return []
-  const n = clampMax(max)
   const out: Match<T>[] = []
   for (const item of list) {
     if (!Number.isInteger(item.rs) || item.rs <= 0 || rs % item.rs !== 0) continue
     const rocks = rs / item.rs
-    if (rocks >= 1 && rocks <= n) out.push({ item, rocks })
+    if (rocks >= 1 && rocks <= rocksFor(item, max)) out.push({ item, rocks })
   }
   return out.sort((a, b) => a.rocks - b.rocks || a.item.name.localeCompare(b.item.name))
 }
@@ -69,9 +79,9 @@ export function parseSignature(input: string): number | null {
 }
 
 /** Une ligne à coller dans Discord ou le chat du jeu : « Iron RS: 4270, 8540, 12810, 17080 ». */
-export const clipboardLine = (s: Signature, max: number = MAX_ROCKS_DEFAULT): string => `${s.name} RS: ${multiples(s.rs, max).join(', ')}`
+export const clipboardLine = (s: Signature & { rarity?: Rarity }, max: number = MAX_ROCKS_DEFAULT): string => `${s.name} RS: ${multiples(s.rs, rocksFor(s, max)).join(', ')}`
 
-export const clipboardText = (list: readonly Signature[], max: number = MAX_ROCKS_DEFAULT): string =>
+export const clipboardText = (list: readonly (Signature & { rarity?: Rarity })[], max: number = MAX_ROCKS_DEFAULT): string =>
   list.map((s) => clipboardLine(s, max)).join('\n')
 
 /** Tri alphabétique (copie). */

@@ -103,9 +103,16 @@ The last five sessions are kept automatically. Star the ones you want to keep fo
 
 Out mining? The crystal button at the top opens the **Mining computer**: what to look for, how to recognize it, what it's worth and where to sell it.
 
+**Craft** plans what you want to build:
+
+- **Blueprints**: search the game's blueprints by name, type, size or material, and add what you want with a quantity.
+- **Materials**: the total for your whole list, identical materials grouped, plus the crafting time. Ship ores are told apart from gems you mine by hand or with a ROC.
+- **Add** also sends the ship ores to your Prospecting targets and your Market ores, so their signatures and prices are ready. **Market ›** on each ore shows where to sell what you mine on top.
+- **Where to mine**: for each material, the best locations from the game data: system, place, rock type, rocks per cluster, the game's spawn and share odds, and how much of the material the rock holds at each quality band. Filter by system or minimum quality (500 to 950), sort by odds, richest rocks or best quality. Also under **Where ›** on every Prospecting card. Materials the game gives no spawn data for (Sadaryx, Carinite, Saldynium, Yormandi Eye) show how and where to get them, from the game's own mission texts.
+
 **Prospecting** works with or without the game running, even offline:
 
-- **Targets**: pick the minerals you're after, color-coded by rarity, and their radar signatures are laid out from 1 to 10 rocks (or more). **Copy** puts them on your clipboard for Discord or in-game chat.
+- **Targets**: pick the minerals you're after, color-coded by rarity, and their radar signatures are laid out from 1 rock to the largest cluster the game spawns for that rarity (legendary 2, epic 3, rare 4, uncommon 5, common 6). **Salvage** too: panels (2000 each) and wreck debris by hull size (1700, 1850, 2400, 3000). **Copy** puts them on your clipboard for Discord or in-game chat.
 - **Identify a signal**: type the RS value your scanner shows in the lookup field and get every mineral that divides it exactly, for example *12810 → Iron, 3 rocks*. When two minerals share a number, both are listed. It's math, not a verdict: mixed clusters can show the same value.
 - **Compact**: shrinks the finder to a small box in the corner with just your targets' numbers, while your ship screen stays in view.
 - **Presets**: save your usual shopping lists and switch between them in one click.
@@ -193,6 +200,7 @@ Building from source, project layout, release process and what the game's teleme
 
 - **Telemetry schema**: pioneering work by Sokren, [sc-telemetry-deck](https://github.com/Sokren/sc-telemetry-deck). SC Companion reads the schema from your own game install.
 - **Ship data**: names, speeds, rotation and fuel from the [Star Citizen Wiki API](https://api.star-citizen.wiki); acceleration in G measured in game by the [SPViewer](https://www.spviewer.eu) community.
+- **Crafting blueprints and mining locations**: recipes, materials, crafting times and where each material spawns, from the [Star Citizen Wiki API](https://api.star-citizen.wiki), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (Mining › Craft).
 - **Commodity prices**: [UEX Corp](https://uexcorp.space), community-reported sell prices (Mining › Market).
 - **Alert sounds** (`interface/public/sounds/`): red alert, "warning" by **Lyubomir Ikonomov** ([Freesound 787777](https://freesound.org/s/787777/)), free to use; amber alert, "Mechanical gas release alert" ([Mixkit](https://mixkit.co/)).
 - **Fonts**: Oxanium and Chakra Petch, SIL Open Font License 1.1.

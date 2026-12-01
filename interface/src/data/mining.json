@@ -41,5 +41,13 @@
     { "name": "Small ground deposit", "rs": 3000 },
     { "name": "Large ground deposit", "rs": 4000 }
   ],
+  "salvageNotes": "Salvage signatures from SC Signature Scanner (game data extracted for 4.7; panels unchanged since 4.6). A field of N panels or pieces shows N x the value.",
+  "salvage": [
+    { "name": "Salvage panel", "rs": 2000, "note": "Per panel or piece of active scrap: hull panels, scrap, repairable ship parts" },
+    { "name": "Small wreck debris", "rs": 1700, "note": "Hull piece of an Avenger-class wreck" },
+    { "name": "Medium wreck debris", "rs": 1850, "note": "Hull piece of an Ares-class wreck" },
+    { "name": "Large wreck debris", "rs": 2400, "note": "Hull piece of a C2 Hercules-class wreck" },
+    { "name": "Capital wreck debris", "rs": 3000, "note": "Hull piece of an 890 Jump-class wreck. Same value as a small ground deposit: in space, it's debris" }
+  ],
   "uexNotes": "uex: UEX Corp commodity ids (https://api.uexcorp.uk/2.0/commodities), checked 2026-11-30. refined = the refined commodity, raw = the ore / raw form sold to refineries. null = not traded on UEX in that form."
 }

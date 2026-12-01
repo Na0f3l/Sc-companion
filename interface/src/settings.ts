@@ -1,6 +1,7 @@
 // Réglages de l'utilisateur, mémorisés dans le navigateur (par appareil : PC et téléphone ont chacun les leurs).
 // Pour ajouter un réglage : un champ dans DEFAULTS, puis une ligne dans le menu (components/AppMenu.vue).
 import { reactive, watch } from 'vue'
+import type { CraftItem, SpotFilter } from './craft'
 import type { RouteStop } from './route'
 
 /** Groupes d'alertes activables / désactivables dans le menu. */
@@ -38,6 +39,7 @@ interface Settings {
   ram: RamSettings // seuils des alertes mémoire (panneau de la bande RAM, MemoryBar.vue)
   mining: MiningSettings // Mining Signature Finder (MiningPanel.vue)
   market: MarketSettings // prix de revente UEX et route de revente (MarketView.vue, RouteList.vue)
+  craft: CraftSettings // liste de fabrication (CraftView.vue)
   migrations: string[] // changements de valeur par défaut déjà appliqués à ces réglages (voir load)
 }
 
@@ -61,10 +63,10 @@ export interface MiningSettings {
   max: number // nombre de rochers affichés / cherchés (1 à 30)
   compact: boolean // petit encart en bas à droite : seulement les cibles et leurs signatures
   sort: 'rarity' | 'name'
-  section: 'prospect' | 'market' // onglet ouvert
-  compactView: 'rs' | 'route' // contenu de l'encart compact : signatures ou route de revente
+  section: 'craft' | 'prospect' | 'market' // onglet ouvert
+  compactView: 'craft' | 'rs' | 'route' // contenu de l'encart compact : liste de craft, signatures ou route de revente
 }
-const MINING_DEFAULTS: MiningSettings = { targets: [], presets: [], max: 10, compact: false, sort: 'rarity', section: 'prospect', compactView: 'rs' }
+const MINING_DEFAULTS: MiningSettings = { targets: [], presets: [], max: 8, compact: false, sort: 'rarity', section: 'prospect', compactView: 'rs' }
 
 /** Market : minerai consulté, forme, filtres, quantité, route de revente. */
 export type OreForm = 'refined' | 'raw'
@@ -78,8 +80,18 @@ export interface MarketSettings {
   liveOnly: boolean
   scu: number // quantité pour le revenu estimé
   route: RouteStop[] // route de revente, dans l'ordre choisi (route.ts)
+  mode: 'mine' | 'sell' // sous-onglet : où miner ce minerai, ou où le vendre
 }
-const MARKET_DEFAULTS: MarketSettings = { mineral: '', ores: [], form: 'refined', system: '', minPrice: 0, maxAgeDays: 0, liveOnly: true, scu: 32, route: [] }
+const MARKET_DEFAULTS: MarketSettings = { mineral: '', ores: [], form: 'refined', system: '', minPrice: 0, maxAgeDays: 0, liveOnly: true, scu: 1, route: [], mode: 'sell' }
+
+/** Craft : blueprints à fabriquer (clé du jeu, quantité), recherche et filtre du catalogue. */
+export interface CraftSettings {
+  list: CraftItem[]
+  query: string
+  type: string // '' = tous les types
+  spots: SpotFilter // lieux de minage : système, qualité minimale, classement
+}
+const CRAFT_DEFAULTS: CraftSettings = { list: [], query: '', type: '', spots: { system: '', minQuality: 0, sort: 'odds' } }
 
 const DEFAULTS: Settings = {
   alerts: Object.fromEntries(ALERT_GROUPS.map((g) => [g.key, true])) as Record<AlertGroup, boolean>,
@@ -91,6 +103,7 @@ const DEFAULTS: Settings = {
   ram: { ...RAM_DEFAULTS },
   mining: structuredClone(MINING_DEFAULTS),
   market: structuredClone(MARKET_DEFAULTS),
+  craft: structuredClone(CRAFT_DEFAULTS),
   migrations: [],
 }
 
@@ -117,6 +130,7 @@ function load(): Settings {
       ram: { ...DEFAULTS.ram, ...saved.ram },
       mining: { ...structuredClone(MINING_DEFAULTS), ...saved.mining },
       market: { ...structuredClone(MARKET_DEFAULTS), ...saved.market },
+      craft: { ...structuredClone(CRAFT_DEFAULTS), ...saved.craft },
       migrations: [...(saved.migrations ?? [])],
     }
     delete (s as { acePilot?: boolean }).acePilot // réglage retiré (2026-11-27) : on ne le garde pas en mémoire

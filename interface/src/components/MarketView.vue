@@ -10,6 +10,8 @@ import { byName } from '@/mining'
 import { loadMarket, market, marketError, marketState } from '@/uex'
 import MarketFilters from './MarketFilters.vue'
 import MarketSource from './MarketSource.vue'
+import HotspotList from './HotspotList.vue'
+import { materialOf } from '@/craft'
 
 const f = settings.market
 // minerais à revendre (raccourcis), propres à Market : on ne prospecte pas forcément ce qu'on revend
@@ -88,10 +90,16 @@ const OLD = 7 * 86_400 // au-delà, le prix est signalé comme ancien
 const old = (updated: number | null) => updated === null || at.value - updated > OLD
 
 onMounted(() => void loadMarket())
+// (en mode Mine, les prix ne servent pas, mais ils restent chargés pour repasser sur Sell sans attente)
 </script>
 
 <template>
   <div class="mk">
+    <!-- Mine : où miner ce minerai ; Sell : où le vendre. Les deux ajoutent des arrêts à la même route -->
+    <div class="modes" role="group" aria-label="Mode">
+      <button v-for="md in (['mine', 'sell'] as const)" :key="md" type="button" :class="{ on: f.mode === md }" :aria-pressed="f.mode === md" @click="f.mode = md">{{ md === 'mine' ? 'Mine' : 'Sell' }}</button>
+    </div>
+
     <!-- choix du minerai et de sa forme -->
     <div class="pick">
       <div v-if="targets.length" class="chips" aria-label="Your ores">
@@ -106,17 +114,28 @@ onMounted(() => void loadMarket())
         <option v-for="o in sorted" :key="o.name" :value="o.name">{{ o.name }}</option>
       </select>
       <button type="button" class="add-ore" :disabled="f.ores.includes(f.mineral)" :title="f.ores.includes(f.mineral) ? 'Already in your list' : `Keep ${f.mineral} in your list`" @click="addOre">+ Add</button>
-      <div class="seg" role="group" aria-label="Form">
+      <div v-if="f.mode === 'sell'" class="seg" role="group" aria-label="Form">
         <button v-for="fm in (['refined', 'raw'] as const)" :key="fm" type="button" :class="{ on: form === fm }" :aria-pressed="form === fm" :disabled="!formOk(fm)" :title="formOk(fm) ? '' : 'Not traded in this form on UEX'" @click="f.form = fm">
           {{ FORM_LABEL[fm] }}
         </button>
       </div>
-      <label class="qty">
+      <label v-if="f.mode === 'sell'" class="qty">
         <span>Quantity</span>
         <span class="field"><input :value="f.scu || ''" type="text" inputmode="decimal" placeholder="0" aria-label="Quantity in SCU" @input="setQty(($event.target as HTMLInputElement).value)" /><b>SCU</b></span>
       </label>
     </div>
 
+    <!-- Mine : lieux du jeu pour ce minerai, « + Route » en fait un arrêt de minage -->
+    <template v-if="f.mode === 'mine'">
+      <div class="head" :class="`r-${ore.rarity}`">
+        <b class="name">{{ ore.name }}</b>
+        <span class="sum"><span class="cur"><small>Signature</small>RS {{ ore.rs }}</span></span>
+      </div>
+      <HotspotList :material="materialOf(f.mineral)" :limit="10" />
+      <p class="hint">Locations from the game data (Star Citizen Wiki). + Route adds a mining stop before your sell stops.</p>
+    </template>
+
+    <template v-else>
     <!-- résumé : le minerai, ses meilleurs prix raffiné / brut -->
     <div class="head" :class="`r-${ore.rarity}`">
       <b class="name">{{ ore.name }}</b>
@@ -181,6 +200,7 @@ onMounted(() => void loadMarket())
     </template>
 
     <MarketSource />
+    </template>
   </div>
 </template>
 
@@ -193,6 +213,33 @@ onMounted(() => void loadMarket())
   gap: 12px;
   min-height: 100%;
   container-type: inline-size;
+}
+
+.modes {
+  display: flex;
+  gap: 4px;
+
+  button {
+    height: 26px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font: 600 11px var(--font-num);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--text);
+    }
+
+    &.on {
+      border-color: var(--cyan);
+      background: color-mix(in srgb, var(--cyan) 14%, var(--panel));
+      color: var(--cyan);
+    }
+  }
 }
 
 .pick {

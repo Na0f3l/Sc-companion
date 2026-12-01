@@ -75,3 +75,19 @@ test('revenue: only goods with a quantity, optionally pending stops only', () =>
   r = [{ ...r[0]!, done: true }, r[1]!]
   assert.equal(routeRevenue(r, true), 12 * 3400)
 })
+
+// ---- Arrêts de minage ----
+import { addMineStop, inMineRoute, isMine, removeMine } from '../route.ts'
+
+test('addMineStop: mining stops go before the sell stops, same place grouped', () => {
+  let r = addToRoute([], { ...orison, items: [gold] })
+  r = addMineStop(r, { name: 'ARC L3', where: 'Asteroid · Stanton', mineral: 'Agricium' })
+  r = addMineStop(r, { name: 'CRU L5', where: 'Asteroid · Stanton', mineral: 'Agricium' })
+  r = addMineStop(r, { name: 'ARC L3', where: 'Asteroid · Stanton', mineral: 'Iron' })
+  assert.deepEqual(r.map((s) => [s.name, isMine(s)]), [['ARC L3', true], ['CRU L5', true], ['Orison', false]])
+  assert.deepEqual(r[0]!.items.map((i) => i.mineral), ['Agricium', 'Iron'])
+  assert.ok(inMineRoute(r, 'ARC L3', 'Asteroid · Stanton', 'Iron'))
+  assert.ok(!inRoute(r, 0, 'Agricium', 'raw')) // un lieu de minage n'est pas un terminal de vente
+  r = removeMine(r, 'CRU L5', 'Asteroid · Stanton', 'Agricium')
+  assert.deepEqual(r.map((s) => s.name), ['ARC L3', 'Orison'])
+})

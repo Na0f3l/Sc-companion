@@ -1,4 +1,5 @@
-// Route de revente : une liste ordonnée de terminaux, avec ce qu'on y vend. Fonctions pures (testées par
+// Route : une liste ordonnée d'arrêts. Arrêts de vente (un terminal, ce qu'on y vend) et arrêts de minage (un lieu,
+// les minerais à y chercher), ajoutés depuis « Where to mine ». Fonctions pures (testées par
 // src/__tests__/route.test.ts) ; la route elle-même est gardée dans settings.market.route.
 // Chaque arrêt garde le nom et le lieu du terminal : la route s'affiche (encart compact compris) sans recharger
 // les prix. Syntaxe TypeScript « effaçable » uniquement (tests exécutés par Node sans compilation).
@@ -14,12 +15,15 @@ export interface RouteItem {
 
 export interface RouteStop {
   id: string
-  terminalId: number
+  kind?: 'mine' | 'sell' // absent = vente (routes enregistrées avant les arrêts de minage)
+  terminalId: number // 0 pour un arrêt de minage
   name: string
   where: string
   items: RouteItem[]
-  done: boolean // vente faite
+  done: boolean // vente faite / minage fait
 }
+
+export const isMine = (s: RouteStop): boolean => s.kind === 'mine'
 
 let seq = 0
 const newId = () => `${Date.now().toString(36)}${(seq++).toString(36)}`
@@ -30,7 +34,7 @@ const newId = () => `${Date.now().toString(36)}${(seq++).toString(36)}`
  * Sinon, un nouvel arrêt en fin de route. Renvoie la nouvelle route (l'ancienne n'est pas modifiée).
  */
 export function addToRoute(route: RouteStop[], stop: Omit<RouteStop, 'id' | 'done'>): RouteStop[] {
-  const i = route.findIndex((s) => s.terminalId === stop.terminalId)
+  const i = route.findIndex((s) => !isMine(s) && s.terminalId === stop.terminalId)
   if (i < 0) return [...route, { ...stop, items: [...stop.items], id: newId(), done: false }]
   const cur = route[i]!
   const items = [...cur.items]
@@ -46,7 +50,7 @@ export function addToRoute(route: RouteStop[], stop: Omit<RouteStop, 'id' | 'don
 
 /** Cette marchandise est-elle déjà prévue à ce terminal ? */
 export const inRoute = (route: RouteStop[], terminalId: number, mineral: string, form: Form): boolean =>
-  route.some((s) => s.terminalId === terminalId && s.items.some((i) => i.mineral === mineral && i.form === form))
+  route.some((s) => !isMine(s) && s.terminalId === terminalId && s.items.some((i) => i.mineral === mineral && i.form === form))
 
 /** Retire une marchandise d'un arrêt ; un arrêt vidé disparaît. */
 export function removeItem(route: RouteStop[], stopId: string, index: number): RouteStop[] {
@@ -58,7 +62,7 @@ export function removeItem(route: RouteStop[], stopId: string, index: number): R
 /** Retire une marchandise d'un terminal (bouton « ✓ Route » recliqué) ; un arrêt vidé disparaît. */
 export function removeGood(route: RouteStop[], terminalId: number, mineral: string, form: Form): RouteStop[] {
   return route
-    .map((s) => (s.terminalId === terminalId ? { ...s, items: s.items.filter((i) => !(i.mineral === mineral && i.form === form)) } : s))
+    .map((s) => (!isMine(s) && s.terminalId === terminalId ? { ...s, items: s.items.filter((i) => !(i.mineral === mineral && i.form === form)) } : s))
     .filter((s) => s.items.length)
 }
 
@@ -74,3 +78,39 @@ export function move(route: RouteStop[], from: number, to: number): RouteStop[] 
 /** Revenu estimé d'un arrêt ou de la route (quantités précisées seulement). */
 export const stopRevenue = (s: RouteStop): number => s.items.reduce((t, i) => t + (i.scu > 0 ? Math.round(i.scu * i.price) : 0), 0)
 export const routeRevenue = (route: RouteStop[], pendingOnly = false): number => route.filter((s) => !pendingOnly || !s.done).reduce((t, s) => t + stopRevenue(s), 0)
+
+// ---- Arrêts de minage (un lieu, identifié par son nom et sa position) ----
+const sameSpot = (s: RouteStop, name: string, where: string) => isMine(s) && s.name === name && s.where === where
+
+/** Ce minerai est-il déjà prévu à ce lieu de minage ? */
+export const inMineRoute = (route: RouteStop[], name: string, where: string, mineral: string): boolean =>
+  route.some((s) => sameSpot(s, name, where) && s.items.some((i) => i.mineral === mineral))
+
+/**
+ * Ajoute un minerai à chercher à un lieu. Lieu déjà sur la route : le minerai le rejoint (et l'arrêt redevient
+ * « à faire »). Sinon, nouvel arrêt après le dernier arrêt de minage, donc avant les ventes : on mine, puis on vend.
+ */
+export function addMineStop(route: RouteStop[], spot: { name: string; where: string; mineral: string }): RouteStop[] {
+  const item: RouteItem = { mineral: spot.mineral, form: 'raw', price: 0, scu: 0 }
+  const i = route.findIndex((s) => sameSpot(s, spot.name, spot.where))
+  if (i >= 0) {
+    const cur = route[i]!
+    const out = [...route]
+    out[i] = { ...cur, items: cur.items.some((x) => x.mineral === spot.mineral) ? cur.items : [...cur.items, item], done: false }
+    return out
+  }
+  let at = 0
+  route.forEach((s, k) => {
+    if (isMine(s)) at = k + 1
+  })
+  const out = [...route]
+  out.splice(at, 0, { id: newId(), kind: 'mine', terminalId: 0, name: spot.name, where: spot.where, items: [item], done: false })
+  return out
+}
+
+/** Retire un minerai d'un lieu de minage ; un arrêt vidé disparaît. */
+export function removeMine(route: RouteStop[], name: string, where: string, mineral: string): RouteStop[] {
+  return route
+    .map((s) => (sameSpot(s, name, where) ? { ...s, items: s.items.filter((i) => i.mineral !== mineral) } : s))
+    .filter((s) => s.items.length)
+}

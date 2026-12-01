@@ -14,6 +14,7 @@
 //       DELETE /sessions/<id>    → la supprimer (pas celle en cours)
 //       /data/…      → données des vaisseaux et leur mise à jour (shipdata.ts)
 //       /uex/…       → prix de revente UEX Corp : instantané local, sa version, sa mise à jour (uex.ts)
+//       /craft/…     → blueprints de fabrication (Star Citizen Wiki) : instantané local, sa version, sa mise à jour (blueprints.ts)
 // WS    /ws          → { type: 'snapshot', data } à la connexion, puis { type: 'patch', set, del } à 5 Hz max
 //                    ← { type: 'config', leakRate?, leakDuration? } : réglages communs (config.ts), renvoyés en cfg.*
 //                    ← { type: 'gameDir', action: 'browse' | 'auto' } : dossier du jeu (fenêtre de choix sur le PC,
@@ -38,6 +39,7 @@ import { createTray, openUrl } from './tray.ts'
 import { hasInterface, serveStatic } from './static.ts'
 import { checkLatest, serveData } from './shipdata.ts'
 import { checkLatest as checkMarket, serveUex } from './uex.ts'
+import { checkLatest as checkBlueprints, serveCraft } from './blueprints.ts'
 
 const args = process.argv.slice(2)
 const opt = (name: string): string | undefined => {
@@ -210,6 +212,7 @@ const server = http.createServer((req, res) => {
     return
   }
   if (serveUex(req, res)) return // prix UEX Corp (minage, commerce)
+  if (serveCraft(req, res)) return // blueprints de fabrication (onglet Craft)
   if (serveData(req, res)) return // données vaisseaux (avant l'interface : la copie à jour est prioritaire)
   if (serveStatic(req, res)) return // interface compilée
   res.writeHead(404).end()
@@ -292,6 +295,7 @@ server.listen(PORT, () => {
   startTray()
   void checkLatest() // nouvelle version du jeu sur le wiki ? (un appel, en arrière-plan)
   void checkMarket() // UEX suit-il une autre version du jeu que nos prix ? (un appel, 84 octets)
+  void checkBlueprints() // version du jeu suivie par le wiki, pour les blueprints (un appel)
   console.log(`SC Companion service: http://localhost:${PORT}  (ws /ws, health /health)`)
   if (!hasInterface()) console.log('Interface not built yet: run "npm run build" in interface/')
 })

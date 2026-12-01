@@ -7,7 +7,8 @@
 // Données : src/data/mining.json (à mettre à jour après un patch) ; calculs : src/mining.ts (testés).
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import data from '@/data/mining.json'
-import { MAX_ROCKS_LIMIT, byName, byRarity, clampMax, clipboardText, identify, multiples, parseSignature, type Mineral, type Rarity } from '@/mining'
+import { MAX_ROCKS_LIMIT, byName, rocksFor, type Signature, byRarity, clampMax, clipboardText, identify, multiples, parseSignature, type Mineral, type Rarity } from '@/mining'
+import { materialOf } from '@/craft'
 import { settings } from '@/settings'
 import { pageZoom } from '@/viewport'
 import NumberStepper from './NumberStepper.vue'
@@ -16,20 +17,35 @@ import RouteList from './RouteList.vue'
 const emit = defineEmits<{ close: [] }>()
 
 const SHIP = data.ship as Mineral[]
-const BY_NAME = new Map(SHIP.map((m) => [m.name, m]))
+// salvage : panneaux et débris d'épave (pas de rareté, pas de prix UEX ni de lieux) ciblables comme les minerais
+const SALVAGE = data.salvage as (Signature & { note: string })[]
+type Sig = Signature & { rarity?: Rarity; note?: string }
+const ALL: Sig[] = [...SHIP, ...SALVAGE]
+const BY_NAME = new Map(ALL.map((m) => [m.name, m]))
+const isMineral = (x: Sig): x is Mineral => !!x.rarity
 const RARITY_LABEL: Record<Rarity, string> = { legendary: 'Legendary', epic: 'Epic', rare: 'Rare', uncommon: 'Uncommon', common: 'Common' }
+const cls = (x: Sig) => `r-${x.rarity ?? 'salvage'}`
+const label = (x: Sig) => (x.rarity ? RARITY_LABEL[x.rarity] : 'Salvage')
 
 // Market et Cargo (prix UEX Corp) : chargés seulement quand on ouvre leur onglet ; Prospecting reste hors ligne
 const MarketView = defineAsyncComponent(() => import('./MarketView.vue'))
+// Craft (blueprints du Star Citizen Wiki) : chargé seulement à l'ouverture de son onglet
+const CraftView = defineAsyncComponent(() => import('./CraftView.vue'))
+const CraftMini = defineAsyncComponent(() => import('./CraftMini.vue'))
+// où miner (lieux du jeu, même instantané que les blueprints) : chargé au premier « Where › »
+const HotspotList = defineAsyncComponent(() => import('./HotspotList.vue'))
+const whereOpen = ref<string[]>([])
+const toggleWhere = (n: string) => (whereOpen.value = whereOpen.value.includes(n) ? whereOpen.value.filter((x) => x !== n) : [...whereOpen.value, n])
 // la route de revente se gère dans l'encart compact (RouteList), ouvert depuis Market
 const SECTIONS = [
+  { key: 'craft', label: 'Craft' },
   { key: 'prospect', label: 'Prospecting' },
   { key: 'market', label: 'Market' },
 ] as const
 
 const m = settings.mining
 function shrink(): void {
-  m.compactView = m.section === 'market' ? 'route' : 'rs'
+  m.compactView = m.section === 'market' ? 'route' : m.section === 'craft' ? 'craft' : 'rs'
   m.compact = true
 }
 // anciens onglets Cargo / Route (retirés le 2026-12-01) : on retombe sur Market
@@ -44,8 +60,10 @@ m.targets = m.targets.filter((n) => BY_NAME.has(n))
 m.max = clampMax(m.max)
 const max = computed({ get: () => m.max, set: (v: number) => (m.max = clampMax(v)) })
 
-// colonnes des multiples : 10 par ligne si la place le permet, sinon 5 ou 4 (voir les @container du style)
-const cols = computed(() => ({ '--c10': Math.min(m.max, 10), '--c5': Math.min(m.max, 5), '--c4': Math.min(m.max, 4) }))
+// colonnes des multiples (n = nombre de rochers de ce minerai) : 10 par ligne si la place le permet, sinon 5 ou 4 (voir les @container du style)
+const cols = (n: number) => ({ '--c10': Math.min(n, 10), '--c5': Math.min(n, 5), '--c4': Math.min(n, 4) })
+// encart compact : 5 colonnes au plus, lignes équilibrées (8 → 4×2, 6 → 3×2, 10 → 5×2, 12 → 4×3)
+const miniCols = (n: number) => ({ '--mc': Math.ceil(n / Math.ceil(n / 5)) })
 
 // Sur petit écran, la page entière est réduite (zoom sur <html>, viewport.ts) : le panneau annule ce zoom
 // pour garder des chiffres à leur vraie taille
@@ -76,6 +94,15 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 
 // ---- Fenêtre complète (modale) ↔ encart compact ----
 const dlg = ref<HTMLDialogElement>()
+// hauteur de l'en-tête collant, exposée en --bar-h : ce qui colle dessous (catalogue de Craft) se place juste après
+const bar = ref<HTMLElement>()
+const barH = ref(64)
+const barObs = new ResizeObserver(([e]) => (barH.value = Math.round(e!.borderBoxSize[0]?.blockSize ?? e!.contentRect.height)))
+watch(bar, (el, old) => {
+  if (old) barObs.unobserve(old)
+  if (el) barObs.observe(el)
+})
+onBeforeUnmount(() => barObs.disconnect())
 watch(
   () => m.compact,
   async (compact) => {
@@ -98,11 +125,14 @@ function onClick(e: MouseEvent): void {
 const query = ref('')
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return q ? SHIP.filter((x) => x.name.toLowerCase().includes(q)) : SHIP
+  return q ? ALL.filter((x) => x.name.toLowerCase().includes(q)) : ALL
 })
 const groups = computed(() =>
   m.sort === 'rarity'
-    ? byRarity(filtered.value).map((g) => ({ key: g.rarity, label: RARITY_LABEL[g.rarity], items: g.items }))
+    ? [
+        ...byRarity(filtered.value.filter(isMineral)).map((g) => ({ key: g.rarity as string, label: RARITY_LABEL[g.rarity], items: g.items as Sig[] })),
+        { key: 'salvage', label: 'Salvage', items: byName(filtered.value.filter((x) => !isMineral(x))) },
+      ].filter((g) => g.items.length)
     : [{ key: 'all', label: '', items: byName(filtered.value) }],
 )
 const isTarget = (name: string) => m.targets.includes(name)
@@ -112,7 +142,10 @@ function toggle(name: string): void {
   else m.targets.push(name)
 }
 // cibles affichées du plus rare au plus commun
-const targets = computed(() => byRarity(m.targets.map((n) => BY_NAME.get(n)).filter((x): x is Mineral => !!x)).flatMap((g) => g.items))
+const targets = computed<Sig[]>(() => {
+  const list = m.targets.map((n) => BY_NAME.get(n)).filter((x): x is Sig => !!x)
+  return [...byRarity(list.filter(isMineral)).flatMap((g) => g.items), ...byName(list.filter((x) => !isMineral(x)))]
+})
 
 // ---- Presets ----
 const presetId = ref('')
@@ -222,15 +255,18 @@ async function copy(): Promise<void> {
 // ---- Recherche inverse : champ toujours visible, résultats au fil de la frappe ----
 const sig = ref('')
 const rs = computed(() => parseSignature(sig.value))
-const matches = computed(() => (rs.value ? identify(rs.value, SHIP, m.max) : []))
+const matches = computed(() => (rs.value ? identify(rs.value, ALL, m.max) : []))
 </script>
 
 <template>
   <!-- ===== Compact : petit encart en bas à droite, l'écran du vaisseau reste visible et utilisable ===== -->
-  <aside v-if="m.compact" class="mini" :style="{ zoom: unzoom, bottom: miniBottom !== null ? `${miniBottom}px` : undefined }" aria-label="Mining signatures">
+  <aside v-if="m.compact" class="mini" :class="{ rs: m.compactView === 'rs' }" :style="{ zoom: unzoom, bottom: miniBottom !== null ? `${miniBottom}px` : undefined }" aria-label="Mining signatures">
     <header>
-      <!-- contenu de l'encart : signatures des cibles, ou route de revente -->
+      <!-- contenu de l'encart : liste de craft, signatures des cibles, ou route de revente -->
       <div class="views" role="group" aria-label="Show">
+        <button type="button" :class="{ on: m.compactView === 'craft' }" :aria-pressed="m.compactView === 'craft'" @click="m.compactView = 'craft'">
+          Craft<template v-if="settings.craft.list.length"> · {{ settings.craft.list.length }}</template>
+        </button>
         <button type="button" :class="{ on: m.compactView === 'rs' }" :aria-pressed="m.compactView === 'rs'" @click="m.compactView = 'rs'">RS targets</button>
         <button type="button" :class="{ on: m.compactView === 'route' }" :aria-pressed="m.compactView === 'route'" @click="m.compactView = 'route'">
           Route<template v-if="settings.market.route.length"> · {{ settings.market.route.filter((s) => !s.done).length }}</template>
@@ -245,12 +281,13 @@ const matches = computed(() => (rs.value ? identify(rs.value, SHIP, m.max) : [])
       </button>
     </header>
     <RouteList v-if="m.compactView === 'route'" compact />
+    <CraftMini v-else-if="m.compactView === 'craft'" />
     <template v-else>
       <p v-if="!targets.length" class="none">No target. Open the full finder to pick minerals.</p>
-      <div v-for="t in targets" :key="t.name" class="mrow" :class="`r-${t.rarity}`">
+      <div v-for="t in targets" :key="t.name" class="mrow" :class="cls(t)">
         <b>{{ t.name }}</b>
-        <ol>
-          <li v-for="(v, i) in multiples(t.rs, m.max)" :key="i"><i>{{ i + 1 }}</i>{{ v }}</li>
+        <ol :style="miniCols(rocksFor(t, m.max))">
+          <li v-for="(v, i) in multiples(t.rs, rocksFor(t, m.max))" :key="i"><i>{{ i + 1 }}×</i>{{ v }}</li>
         </ol>
       </div>
     </template>
@@ -259,11 +296,11 @@ const matches = computed(() => (rs.value ? identify(rs.value, SHIP, m.max) : [])
   <!-- ===== Fenêtre complète ===== -->
   <dialog v-else ref="dlg" class="box" :style="{ zoom: unzoom }" aria-labelledby="mn-title" @click="onClick" @close="onDialogClose">
     <button type="button" class="x" aria-label="Close" title="Close" @click="close">✕</button>
-    <div class="frame">
-      <header class="bar">
+    <div class="frame" :style="{ '--bar-h': `${barH}px` }">
+      <header ref="bar" class="bar">
         <div class="id">
           <h2 id="mn-title">Mining computer</h2>
-          <span class="db">{{ m.section === 'prospect' ? `RS DATABASE · ${data.gameVersion}` : 'MARKET DATA · UEX CORP' }}</span>
+          <span class="db">{{ m.section === 'prospect' ? `RS DATABASE · ${data.gameVersion}` : m.section === 'craft' ? 'BLUEPRINTS · STAR CITIZEN WIKI' : 'MARKET DATA · UEX CORP' }}</span>
         </div>
         <!-- sections : signatures (hors ligne), prix de revente, cargaison (UEX Corp) -->
         <nav class="sections" aria-label="Section">
@@ -283,27 +320,28 @@ const matches = computed(() => (rs.value ? identify(rs.value, SHIP, m.max) : [])
             </label>
           </div>
         </template>
-        <!-- réduire en encart (l'inverse du ⤢ de l'encart) : signatures depuis Prospecting, route depuis Market -->
-        <button type="button" class="shrink" :title="m.section === 'market' ? 'Shrink to a corner box with your sell route' : 'Shrink to a corner box with your target signatures'" aria-label="Shrink to corner box" @click="shrink">
+        <!-- réduire en encart (l'inverse du ⤢ de l'encart) : liste depuis Craft, signatures depuis Prospecting, route depuis Market -->
+        <button type="button" class="shrink" :title="m.section === 'market' ? 'Shrink to a corner box with your sell route' : m.section === 'craft' ? 'Shrink to a corner box with your build list' : 'Shrink to a corner box with your target signatures'" aria-label="Shrink to corner box" @click="shrink">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" /><path d="M5.5 5.5l4 4M9.5 6v3.5H6" /></svg>
         </button>
       </header>
 
       <MarketView v-if="m.section === 'market'" />
+      <CraftView v-else-if="m.section === 'craft'" />
       <template v-else>
       <!-- résultats de la recherche inverse -->
       <section v-if="sig.trim()" class="found" aria-live="polite">
         <p v-if="!rs" class="note warn">Enter a whole number, as shown on your scanner (for example 12810).</p>
         <template v-else>
           <ul v-if="matches.length" class="matches">
-            <li v-for="r in matches" :key="r.item.name" :class="[`r-${r.item.rarity}`, { tgt: isTarget(r.item.name) }]">
+            <li v-for="r in matches" :key="r.item.name" :class="[cls(r.item), { tgt: isTarget(r.item.name) }]">
               <b>{{ r.item.name }}</b>
               <span class="calc">{{ r.rocks }} rock{{ r.rocks > 1 ? 's' : '' }} × {{ r.item.rs }}</span>
-              <span class="tag">{{ isTarget(r.item.name) ? 'Target' : RARITY_LABEL[r.item.rarity] }}</span>
+              <span class="tag">{{ isTarget(r.item.name) ? 'Target' : label(r.item) }}</span>
             </li>
           </ul>
           <p class="note" :class="{ warn: !matches.length }">
-            <template v-if="!matches.length">No exact match for {{ rs }} up to {{ m.max }} rocks: maybe a mixed cluster, a bigger one, or something else.</template>
+            <template v-if="!matches.length">No exact match for {{ rs }} within each ore's cluster size: maybe a mixed cluster, or something else.</template>
             <template v-else>Exact multiples, not a confirmed identification: a mixed cluster can show the same number.</template>
           </p>
         </template>
@@ -332,7 +370,7 @@ const matches = computed(() => (rs.value ? identify(rs.value, SHIP, m.max) : [])
                 :key="x.name"
                 type="button"
                 class="item"
-                :class="[`r-${x.rarity}`, { on: isTarget(x.name) }]"
+                :class="[cls(x), { on: isTarget(x.name) }]"
                 :aria-pressed="isTarget(x.name)"
                 @click="toggle(x.name)"
               >
@@ -347,19 +385,22 @@ const matches = computed(() => (rs.value ? identify(rs.value, SHIP, m.max) : [])
         <!-- lecture : signatures des cibles -->
         <section class="readout" aria-label="Target signatures">
           <p v-if="!targets.length" class="empty big">Pick the minerals you're after. Their signatures show up here, ready to glance at while you scan.</p>
-          <article v-for="t in targets" :key="t.name" class="card" :class="`r-${t.rarity}`">
+          <article v-for="t in targets" :key="t.name" class="card" :class="cls(t)">
             <header>
               <b>{{ t.name }}</b>
-              <span class="tag">{{ RARITY_LABEL[t.rarity] }}</span>
+              <span class="tag">{{ label(t) }}</span>
               <span class="base"><small>BASE</small>{{ t.rs }}</span>
-              <button type="button" class="sell" :title="`Where to sell ${t.name}`" @click="showMarket(t.name)">Market ›</button>
+              <button v-if="t.rarity" type="button" class="sell" :class="{ on: whereOpen.includes(t.name) }" :aria-expanded="whereOpen.includes(t.name)" :title="`Where to mine ${t.name}`" @click="toggleWhere(t.name)">Where ›</button>
+              <button v-if="t.rarity" type="button" class="sell" :title="`Where to sell ${t.name}`" @click="showMarket(t.name)">Market ›</button>
               <button type="button" class="rm" :aria-label="`Remove ${t.name}`" title="Remove" @click="toggle(t.name)">✕</button>
             </header>
-            <ol class="cells" :style="cols">
-              <li v-for="(v, i) in multiples(t.rs, m.max)" :key="i">
+            <ol class="cells" :style="cols(rocksFor(t, m.max))">
+              <li v-for="(v, i) in multiples(t.rs, rocksFor(t, m.max))" :key="i">
                 <small>×{{ i + 1 }}</small><span>{{ v }}</span>
               </li>
             </ol>
+            <p v-if="t.note" class="snote">{{ t.note }}</p>
+            <HotspotList v-if="whereOpen.includes(t.name)" class="where" :material="materialOf(t.name)" />
           </article>
         </section>
       </div>
@@ -440,6 +481,9 @@ const matches = computed(() => (rs.value ? identify(rs.value, SHIP, m.max) : [])
 .r-common {
   --r: #a9cfcd;
 }
+.r-salvage {
+  --r: #d9a066;
+}
 
 button:focus-visible,
 select:focus-visible,
@@ -458,6 +502,13 @@ a:focus-visible {
   z-index: 45;
   width: 340px;
   max-height: calc(100vh - 140px);
+
+  // signatures : s'élargit si « 10×42700 » ne tient pas dans 5 colonnes
+  &.rs {
+    width: max-content;
+    min-width: 340px;
+    max-width: calc(100vw - 20px);
+  }
   overflow: auto;
   padding: 6px 10px 8px 12px;
   border: 1px solid var(--cyan-dim);
@@ -554,7 +605,7 @@ a:focus-visible {
 
   ol {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(var(--mc, 5), 1fr);
     gap: 0 8px;
     margin: 1px 0 0;
     padding: 0;
@@ -570,12 +621,9 @@ a:focus-visible {
   }
 
   i {
-    margin-right: 3px;
-    color: var(--muted);
-    font-size: 8px;
+    margin-right: 1px;
+    color: var(--amber);
     font-style: normal;
-    font-weight: 500;
-    vertical-align: 2px;
   }
 }
 
@@ -742,9 +790,24 @@ h2 {
   text-transform: uppercase;
   cursor: pointer;
 
-  &:hover {
+  &:hover,
+  &.on {
     color: var(--cyan);
   }
+}
+
+// salvage : ce que la valeur désigne
+.snote {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font: 500 11px var(--font-ui);
+}
+
+// lieux de minage, dépliés sous les multiples d'une carte
+.where {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
 // champ de recherche inverse : look « écran de scanner »

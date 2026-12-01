@@ -1,7 +1,7 @@
 // Tests du Mining Signature Finder : `npm test` dans interface/ (Node exécute le TypeScript directement).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { RARITIES, byRarity, clampMax, clipboardLine, clipboardText, identify, multiples, parseSignature, type Mineral, type Signature } from '../mining.ts'
+import { CLUSTER_MAX, RARITIES, byRarity, clampMax, rocksFor, clipboardLine, clipboardText, identify, multiples, parseSignature, type Mineral, type Signature } from '../mining.ts'
 import data from '../data/mining.json' with { type: 'json' }
 
 const ship = data.ship as Mineral[]
@@ -38,14 +38,14 @@ test('dataset: valid, unique entries', () => {
 
 // ---- Multiples ----
 test('multiples: Iron 1 to 10 rocks', () => {
-  assert.deepEqual(multiples(iron.rs), [4270, 8540, 12810, 17080, 21350, 25620, 29890, 34160, 38430, 42700])
+  assert.deepEqual(multiples(iron.rs, 10), [4270, 8540, 12810, 17080, 21350, 25620, 29890, 34160, 38430, 42700])
 })
 
 test('multiples: configurable maximum, clamped', () => {
   assert.deepEqual(multiples(4270, 3), [4270, 8540, 12810])
   assert.equal(multiples(4270, 0).length, 1)
   assert.equal(multiples(4270, 1000).length, 30)
-  assert.equal(multiples(4270, Number.NaN).length, 10)
+  assert.equal(multiples(4270, Number.NaN).length, 8)
   assert.equal(clampMax(4.6), 5)
 })
 
@@ -68,18 +68,25 @@ test('identify: single rock is its base signature', () => {
 })
 
 test('identify: ambiguous signatures return every match', () => {
-  // 19200 = 6 × 3200 (Savrilium) = 5 × 3840 (Aslarite)
-  assert.deepEqual(identify(19200, ship).map((m) => [m.item.name, m.rocks]), [['Aslarite', 5], ['Savrilium', 6]])
-  // 38700 = 10 × 3870 (Tungsten) = 9 × 4300 (Ice)
-  assert.deepEqual(identify(38700, ship).map((m) => [m.item.name, m.rocks]), [['Ice', 9], ['Tungsten', 10]])
+  // l'ancienne ambiguïté 19200 = 6 × 3200 (Savrilium) = 5 × 3840 (Aslarite) ne vaut plus qu'Aslarite (Savrilium : 2 roches max)
+  assert.deepEqual(identify(19200, ship).map((m) => [m.item.name, m.rocks]), [['Aslarite', 5]])
+  assert.deepEqual(identify(38700, ship, 10), []) // 10 × Tungsten, 9 × Ice : amas impossibles
   // ground deposits: 12000 = 4 × 3000 = 3 × 4000
   assert.deepEqual(identify(12000, ground).map((m) => m.rocks), [3, 4])
 })
 
-test('identify: respects the maximum rock count', () => {
-  assert.equal(identify(38700, ship, 9).length, 1) // Tungsten ×10 is out of range
-  assert.equal(identify(42700, ship, 9).length, 0)
-  assert.equal(identify(42700, ship, 10).length, 1)
+test('identify: respects the maximum rock count and the cluster size of each rarity', () => {
+  assert.equal(identify(25620, ship).length, 1) // 6 × Iron (common : 6 max)
+  assert.equal(identify(25620, ship, 5).length, 0) // réglage plus bas
+  assert.equal(identify(9600, ship).length, 0) // 3 × Savrilium : legendary, 2 max
+  assert.deepEqual(identify(12000, ground, 4).map((m) => m.rocks), [3, 4]) // dépôts au sol : pas de plafond de rareté
+})
+
+test('rocksFor: setting capped by rarity', () => {
+  assert.deepEqual(CLUSTER_MAX, { legendary: 2, epic: 3, rare: 4, uncommon: 5, common: 6 })
+  assert.equal(rocksFor(iron, 8), 6)
+  assert.equal(rocksFor(iron, 3), 3)
+  assert.equal(rocksFor({ name: 'Deposit', rs: 3000 }, 8), 8)
 })
 
 test('identify: no exact match', () => {
@@ -119,4 +126,12 @@ test('byRarity: rarest first, alphabetical inside', () => {
   const g = byRarity(ship)
   assert.deepEqual(g.map((x) => x.rarity), [...RARITIES])
   assert.deepEqual(g[0]!.items.map((m) => m.name), ['Quantainium', 'Savrilium', 'Stileron'])
+})
+
+// ---- Salvage ----
+test('salvage: panels at 2000, debris by hull size, multiples without rarity cap', () => {
+  const salvage = data.salvage as Signature[]
+  assert.deepEqual(salvage.map((s) => s.rs), [2000, 1700, 1850, 2400, 3000])
+  assert.deepEqual(identify(8000, salvage).map((m) => [m.item.name, m.rocks]), [['Salvage panel', 4]])
+  assert.equal(rocksFor(salvage[0]!, 8), 8)
 })

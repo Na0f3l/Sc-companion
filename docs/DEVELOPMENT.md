@@ -74,6 +74,14 @@ Market reads a **local snapshot** of [UEX Corp](https://uexcorp.space/api/docume
 
 Tests: `npm test` in `interface/` and in `service/`.
 
+## Blueprints
+
+Stored in `interface/public/data/blueprints.json` (~300 KB, loaded only when the Craft tab opens), regenerated with `npm run blueprints` in `service/` (`service/src/blueprints.ts`). The *Update blueprints* button in the Craft tab downloads a fresh copy into `%LOCALAPPDATA%SC Companion`, served first when newer. Source: [Star Citizen Wiki API](https://api.star-citizen.wiki) only (`/api/blueprints`; `/api/commodities` for how each material is obtained; `/api/commodities/{uuid}` for each mineable material's locations: spawn and share odds, quality bands, percentage in the rock, cluster sizes), CC BY-NC-SA 4.0. One download per game version, ~45 requests; locations trimmed to the 8 best per system and material.
+
+Cluster sizes by rarity (`CLUSTER_MAX` in `interface/src/mining.ts`) come from the same data (4.10.3): legendary 2, epic 2-3, rare 2-4, uncommon 3-5, common 4-6. The wiki's own commodity `signature` values differ from ours and are not used: our RS values stay in `src/data/mining.json`, salvage ones included (panels 2000, wreck debris 1700 / 1850 / 2400 / 3000, from the same SC Signature Scanner extraction).
+
+Materials with no locations in the game data get a note in `OBTAIN` (`service/src/blueprints.ts`), taken from the game's mission texts on the wiki (`/api/missions?filter[query]=…`; the mission's internal name gives the method: `…_FPSMine` hand mining, `…_GroundMine` ROC). `npm run blueprints` prints any new material that has neither.
+
 ## Ship data
 
 Stored in `interface/public/data/`, regenerated with `npm run ships` in `service/`. When the wiki announces a new game version, the interface's *Update ship data* button refreshes it without a rebuild.
