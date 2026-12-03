@@ -394,7 +394,6 @@ const matches = computed(() => (rs.value ? identify(rs.value, ALL, m.max) : []))
               <b>{{ t.name }}</b>
               <span class="tag">{{ label(t) }}</span>
               <span class="base"><small>BASE</small>{{ t.rs }}</span>
-              <button v-if="t.rarity" type="button" class="sell" :class="{ on: whereOpen.includes(t.name) }" :aria-expanded="whereOpen.includes(t.name)" :title="`Where to mine ${t.name}`" @click="toggleWhere(t.name)">Where ›</button>
               <button v-if="t.rarity" type="button" class="sell" :title="`Where to sell ${t.name}`" @click="showMarket(t.name)">Market ›</button>
               <button type="button" class="rm" :aria-label="`Remove ${t.name}`" title="Remove" @click="toggle(t.name)">✕</button>
             </header>
@@ -404,6 +403,11 @@ const matches = computed(() => (rs.value ? identify(rs.value, ALL, m.max) : []))
               </li>
             </ol>
             <p v-if="t.note" class="snote">{{ t.note }}</p>
+            <!-- lieux de minage : sous les valeurs radar, dépliables -->
+            <button v-if="t.rarity" type="button" class="wtm" :class="{ on: whereOpen.includes(t.name) }" :aria-expanded="whereOpen.includes(t.name)" @click="toggleWhere(t.name)">
+              <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" /></svg>
+              Where to mine {{ t.name }}
+            </button>
             <HotspotList v-if="whereOpen.includes(t.name)" class="where" :material="materialOf(t.name)" />
           </article>
         </section>
@@ -810,11 +814,46 @@ h2 {
   font: 500 11px var(--font-ui);
 }
 
-// lieux de minage, dépliés sous les multiples d'une carte
-.where {
-  margin-top: 10px;
-  padding-top: 8px;
+// « Where to mine » : bandeau sous les multiples d'une carte, déplie les lieux de minage
+.wtm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 0 0;
+  border: 0;
   border-top: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font: 500 10px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+
+  svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    transition: transform 0.15s ease;
+  }
+
+  &:hover,
+  &.on {
+    color: var(--cyan);
+  }
+
+  &.on svg {
+    transform: rotate(180deg);
+  }
+}
+
+// lieux de minage, dépliés sous « Where to mine »
+.where {
+  margin-top: 8px;
 }
 
 // champ de recherche inverse : look « écran de scanner »

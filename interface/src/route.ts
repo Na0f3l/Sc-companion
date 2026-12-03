@@ -1,5 +1,5 @@
-// Route : une liste ordonnée d'arrêts. Arrêts de vente (un terminal, ce qu'on y vend) et arrêts de minage (un lieu,
-// les minerais à y chercher), ajoutés depuis « Where to mine ». Fonctions pures (testées par
+// Route : une liste ordonnée d'arrêts. Arrêts de vente (un terminal, ce qu'on y vend), arrêts de minage (un lieu,
+// les minerais à y chercher, ajoutés depuis « Where to mine ») et simples destinations (« Add destination », sans rien). Fonctions pures (testées par
 // src/__tests__/route.test.ts) ; la route elle-même est gardée dans settings.market.route.
 // Chaque arrêt garde le nom et le lieu du terminal : la route s'affiche (encart compact compris) sans recharger
 // les prix. Syntaxe TypeScript « effaçable » uniquement (tests exécutés par Node sans compilation).
@@ -15,7 +15,7 @@ export interface RouteItem {
 
 export interface RouteStop {
   id: string
-  kind?: 'mine' | 'sell' // absent = vente (routes enregistrées avant les arrêts de minage)
+  kind?: 'mine' | 'sell' | 'visit' // absent = vente (routes enregistrées avant les arrêts de minage)
   terminalId: number // 0 pour un arrêt de minage
   name: string
   where: string
@@ -24,6 +24,9 @@ export interface RouteStop {
 }
 
 export const isMine = (s: RouteStop): boolean => s.kind === 'mine'
+export const isVisit = (s: RouteStop): boolean => s.kind === 'visit'
+// un arrêt vidé de ses marchandises disparaît ; une simple destination n'en a jamais
+const kept = (s: RouteStop): boolean => s.items.length > 0 || isVisit(s)
 
 let seq = 0
 const newId = () => `${Date.now().toString(36)}${(seq++).toString(36)}`
@@ -34,7 +37,7 @@ const newId = () => `${Date.now().toString(36)}${(seq++).toString(36)}`
  * Sinon, un nouvel arrêt en fin de route. Renvoie la nouvelle route (l'ancienne n'est pas modifiée).
  */
 export function addToRoute(route: RouteStop[], stop: Omit<RouteStop, 'id' | 'done'>): RouteStop[] {
-  const i = route.findIndex((s) => !isMine(s) && s.terminalId === stop.terminalId)
+  const i = route.findIndex((s) => !isMine(s) && !isVisit(s) && s.terminalId === stop.terminalId)
   if (i < 0) return [...route, { ...stop, items: [...stop.items], id: newId(), done: false }]
   const cur = route[i]!
   const items = [...cur.items]
@@ -50,20 +53,20 @@ export function addToRoute(route: RouteStop[], stop: Omit<RouteStop, 'id' | 'don
 
 /** Cette marchandise est-elle déjà prévue à ce terminal ? */
 export const inRoute = (route: RouteStop[], terminalId: number, mineral: string, form: Form): boolean =>
-  route.some((s) => !isMine(s) && s.terminalId === terminalId && s.items.some((i) => i.mineral === mineral && i.form === form))
+  route.some((s) => !isMine(s) && !isVisit(s) && s.terminalId === terminalId && s.items.some((i) => i.mineral === mineral && i.form === form))
 
 /** Retire une marchandise d'un arrêt ; un arrêt vidé disparaît. */
 export function removeItem(route: RouteStop[], stopId: string, index: number): RouteStop[] {
   return route
     .map((s) => (s.id === stopId ? { ...s, items: s.items.filter((_, k) => k !== index) } : s))
-    .filter((s) => s.items.length)
+    .filter(kept)
 }
 
 /** Retire une marchandise d'un terminal (bouton « ✓ Route » recliqué) ; un arrêt vidé disparaît. */
 export function removeGood(route: RouteStop[], terminalId: number, mineral: string, form: Form): RouteStop[] {
   return route
-    .map((s) => (!isMine(s) && s.terminalId === terminalId ? { ...s, items: s.items.filter((i) => !(i.mineral === mineral && i.form === form)) } : s))
-    .filter((s) => s.items.length)
+    .map((s) => (!isMine(s) && !isVisit(s) && s.terminalId === terminalId ? { ...s, items: s.items.filter((i) => !(i.mineral === mineral && i.form === form)) } : s))
+    .filter(kept)
 }
 
 /** Déplace un arrêt (glisser-déposer). Indices hors limites : route inchangée. */
@@ -112,5 +115,17 @@ export function addMineStop(route: RouteStop[], spot: { name: string; where: str
 export function removeMine(route: RouteStop[], name: string, where: string, mineral: string): RouteStop[] {
   return route
     .map((s) => (sameSpot(s, name, where) ? { ...s, items: s.items.filter((i) => i.mineral !== mineral) } : s))
-    .filter((s) => s.items.length)
+    .filter(kept)
+}
+
+// ---- Simples destinations (un lieu du jeu, rien à y faire de prévu) ----
+const sameVisit = (s: RouteStop, name: string, where: string) => isVisit(s) && s.name === name && s.where === where
+
+/** Cette destination est-elle déjà sur la route ? */
+export const inVisits = (route: RouteStop[], name: string, where: string): boolean => route.some((s) => sameVisit(s, name, where))
+
+/** Ajoute une destination en fin de route (déjà présente : elle redevient « à faire »). */
+export function addVisit(route: RouteStop[], place: { name: string; where: string }): RouteStop[] {
+  if (inVisits(route, place.name, place.where)) return route.map((s) => (sameVisit(s, place.name, place.where) ? { ...s, done: false } : s))
+  return [...route, { id: newId(), kind: 'visit', terminalId: 0, name: place.name, where: place.where, items: [], done: false }]
 }

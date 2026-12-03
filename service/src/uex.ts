@@ -6,7 +6,7 @@
 //  - %LOCALAPPDATA%\SC Companion\market.json : copie mise à jour depuis l'interface, prioritaire si plus récente ;
 //  - au démarrage, UN appel (game_versions, 84 octets) : si UEX suit une autre version du jeu que l'instantané,
 //    l'interface propose « Update market data ». Rien d'autre ne part tout seul.
-// Mise à jour (bouton) : 6 requêtes publiques, sans clé, espacées d'au moins 1 s, 20 s maximum chacune
+// Mise à jour (bouton) : 13 requêtes publiques (prix + toutes les destinations du jeu), sans clé, espacées d'au moins 1 s, 20 s maximum chacune
 // (limite UEX : 120 / minute). Échec : l'instantané en place reste servi.
 // Réutilisable plus tard (salvage, commerce, raffineries) : buildMarket garde toutes les marchandises.
 import fs from 'node:fs'
@@ -67,6 +67,34 @@ const pickTerminals = (d: unknown) =>
     version: str(t.game_version),
   }))
 type Terminal = ReturnType<typeof pickTerminals>[number]
+
+/** Destination du jeu : [nom, système, localisation lisible, genre] (planète, lune, station, avant-poste, POI…). */
+export type Place = [string, string, string, string]
+const liveRows = (d: unknown) => (Array.isArray(d) ? (d as Row[]) : []).filter((x) => x.is_available_live === 1 && str(x.name))
+const chain = (...parts: unknown[]) => parts.map(str).filter((x, i, a): x is string => !!x && a.indexOf(x) === i).join(' › ')
+/**
+ * Toutes les destinations disponibles en jeu, points de quantum compris (le drapeau has_quantum_marker d'UEX est
+ * incomplet : pas de filtre dessus). Portes de saut prises côté stations (noms courts), pas côté orbites.
+ */
+export function pickPlaces(r: { planets: unknown; moons: unknown; orbits: unknown; stations: unknown; cities: unknown; outposts: unknown; poi: unknown }): Place[] {
+  const out: Place[] = []
+  const add = (x: Row, kind: string, ...path: unknown[]) => out.push([str(x.name)!, str(x.star_system_name) ?? '', chain(x.star_system_name, ...path), kind])
+  for (const x of liveRows(r.planets)) add(x, 'Planet')
+  for (const x of liveRows(r.moons)) add(x, 'Moon', x.planet_name)
+  for (const x of liveRows(r.orbits)) if (x.is_lagrange === 1 || x.is_star === 1) add(x, x.is_star === 1 ? 'Star' : 'Lagrange point')
+  for (const x of liveRows(r.stations)) add(x, 'Station', x.planet_name, x.moon_name)
+  for (const x of liveRows(r.cities)) add(x, 'City', x.planet_name, x.moon_name)
+  for (const x of liveRows(r.outposts)) add(x, 'Outpost', x.planet_name, x.moon_name)
+  const KIND: Record<string, string> = { 'Underground Facility (UGF)': 'UGF', 'Distribution Centre': 'Distribution Center', Multiple: 'Point of interest' }
+  const kind = (x: Row) => {
+    const k = str(x.subtype) ?? str(x.type) ?? 'Point of interest'
+    return KIND[k] ?? k
+  }
+  for (const x of liveRows(r.poi)) add(x, kind(x),x.planet_name, x.moon_name, x.space_station_name, x.city_name, x.outpost_name)
+  // doublons (même nom au même endroit) écartés, tri par nom
+  const seen = new Set<string>()
+  return out.filter((p) => !seen.has(p[0] + '|' + p[2]) && !!seen.add(p[0] + '|' + p[2])).sort((a, b) => a[0].localeCompare(b[0]))
+}
 // [marchandise, terminal, prix, stock, demande, niveau, date] — terminaux de commerce
 const pickPrices = (d: unknown) =>
   (d as Row[]).filter((p) => (num(p.price_sell) ?? 0) > 0).map((p) => [num(p.id_commodity), num(p.id_terminal), num(p.price_sell), num(p.scu_sell_stock), num(p.scu_sell), num(p.status_sell), num(p.date_modified)])
@@ -84,10 +112,11 @@ export interface Market {
   commodities: Record<number, { name: string; code: string | null }>
   terminals: Record<number, Omit<Terminal, 'id'>>
   sell: SellRow[]
+  places: Place[] // toutes les destinations du jeu (route : « Add destination »)
 }
 
 /** Assemble l'instantané à partir des réponses réduites (fonction pure, testée). */
-export function buildMarket(r: { prices: unknown; raw: unknown; terminals: unknown; commodities: unknown; status: unknown; versions: unknown }, generated = Date.now()): Market {
+export function buildMarket(r: { prices: unknown; raw: unknown; terminals: unknown; commodities: unknown; status: unknown; versions: unknown; places?: Place[] }, generated = Date.now()): Market {
   const sell: SellRow[] = []
   const seen = new Set<string>()
   for (const p of r.prices as (number | null)[][]) {
@@ -128,10 +157,11 @@ export function buildMarket(r: { prices: unknown; raw: unknown; terminals: unkno
     terminals,
     // une offre sans terminal connu ne peut pas être localisée : écartée
     sell: sell.filter((s) => terminals[s[1]]),
+    places: r.places ?? [],
   }
 }
 
-/** Télécharge un instantané complet (6 requêtes). */
+/** Télécharge un instantané complet (13 requêtes). */
 export async function generate(log: (msg: string) => void = () => {}): Promise<Market> {
   const get = async (endpoint: string) => {
     log(endpoint)
@@ -143,7 +173,16 @@ export async function generate(log: (msg: string) => void = () => {}): Promise<M
   const commodities = await get('commodities')
   const status = await get('commodities_status')
   const versions = await get('game_versions')
-  return buildMarket({ prices, raw, terminals, commodities, status, versions })
+  const places = pickPlaces({
+    planets: await get('planets'),
+    moons: await get('moons'),
+    orbits: await get('orbits'),
+    stations: await get('space_stations'),
+    cities: await get('cities'),
+    outposts: await get('outposts'),
+    poi: await get('poi'),
+  })
+  return buildMarket({ prices, raw, terminals, commodities, status, versions, places })
 }
 
 function write(file: string, m: Market): void {
@@ -211,7 +250,7 @@ function json(res: http.ServerResponse, code: number, body: unknown): void {
 }
 
 /**
- * Routes /uex/… : GET market (l'instantané), GET status, POST update (répond une fois fini, ~6-10 s).
+ * Routes /uex/… : GET market (l'instantané), GET status, POST update (répond une fois fini, ~15-20 s).
  * Renvoie false si la requête n'en est pas une.
  */
 export function serveUex(req: http.IncomingMessage, res: http.ServerResponse): boolean {

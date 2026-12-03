@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // Market : où revendre un minerai et combien (UEX Corp). Choix du minerai (cibles en raccourci), raffiné ou brut,
-// filtres, quantité → revenu estimé par terminal, du meilleur prix au moins bon.
-import { computed, onMounted } from 'vue'
+// filtres, quantité → revenu estimé par terminal, du meilleur prix au moins bon. Au-delà des minerais de vaisseau :
+// gemmes au sol / ROC, salvage et toute autre marchandise rachetée (catalogue goodsCatalog, ores.ts).
+import { computed, onMounted, watch } from 'vue'
 import { settings, type OreForm } from '@/settings'
 import { aUEC, age, offers, revenue, singleStops, where, type CargoItem, type Filters, type Offer, type StopLine } from '@/market'
 import { addToRoute, inRoute, removeGood } from '@/route'
-import { FORM_LABEL, ORES, ORE_BY_NAME, uexId } from '@/ores'
-import { byName } from '@/mining'
+import { FORM_LABEL, GROUP_LABEL, goodsCatalog, minable, type Good, type GoodGroup } from '@/ores'
 import { loadMarket, market, marketError, marketState } from '@/uex'
 import MarketFilters from './MarketFilters.vue'
 import MarketSource from './MarketSource.vue'
@@ -14,17 +14,40 @@ import HotspotList from './HotspotList.vue'
 import { materialOf } from '@/craft'
 
 const f = settings.market
+// catalogue : minerais, gemmes, salvage, puis les autres marchandises rachetées dans l'instantané
+const catalog = computed(() => {
+  const m = market.value
+  return goodsCatalog(m?.commodities, m ? new Set(m.sell.map((x) => x[0])) : undefined)
+})
+const GOOD = computed(() => new Map(catalog.value.map((g) => [g.name, g])))
+const uexId = (name: string, fm: OreForm): number | null => GOOD.value.get(name)?.uex[fm] ?? null
+const groups = computed(() => {
+  const by = new Map<GoodGroup, Good[]>()
+  for (const g of catalog.value) by.set(g.group, [...(by.get(g.group) ?? []), g])
+  return [...by].map(([key, list]) => ({ key, label: GROUP_LABEL[key], list: [...list].sort((a, b) => a.name.localeCompare(b.name)) }))
+})
+const rarityOf = (n: string) => GOOD.value.get(n)?.rarity ?? 'other'
 // minerais à revendre (raccourcis), propres à Market : on ne prospecte pas forcément ce qu'on revend
-f.ores = f.ores.filter((n) => ORE_BY_NAME.has(n))
+// (nettoyés une fois les prix chargés : les « autres marchandises » viennent de l'instantané)
+watch(market, (m) => {
+  if (m) f.ores = f.ores.filter((n) => GOOD.value.has(n))
+}, { immediate: true })
 const targets = computed(() => f.ores)
 const addOre = () => {
   if (!f.ores.includes(f.mineral)) f.ores.push(f.mineral)
 }
 const removeOre = (n: string) => (f.ores = f.ores.filter((x) => x !== n))
 // minerai consulté : le dernier choisi, sinon la première cible, sinon le premier de la liste
-if (!ORE_BY_NAME.has(f.mineral)) f.mineral = targets.value[0] ?? 'Quantainium'
-const ore = computed(() => ORE_BY_NAME.get(f.mineral)!)
-const sorted = byName(ORES)
+if (!f.mineral) f.mineral = targets.value[0] ?? 'Quantainium'
+watch(GOOD, (g) => {
+  if (market.value && !g.has(f.mineral)) f.mineral = targets.value[0] ?? 'Quantainium'
+}, { immediate: true })
+const ore = computed(() => GOOD.value.get(f.mineral) ?? GOOD.value.get('Quantainium')!)
+// une seule forme (gemmes, salvage, marchandises) : ni interrupteur raffiné / brut, ni « Best raw ore »
+const twoForms = computed(() => ore.value.uex.refined !== null && ore.value.uex.raw !== null)
+// sous-onglet Mine : seulement s'il y a des lieux de minage (vaisseau, sol / ROC)
+const canMine = computed(() => minable(ore.value))
+const mode = computed(() => (canMine.value ? f.mode : 'sell'))
 
 // une forme absente chez UEX (Ice raffiné) : on bascule sur l'autre
 const formOk = (form: OreForm) => uexId(f.mineral, form) !== null
@@ -103,35 +126,37 @@ const MODES = [
     <!-- choix du minerai et de sa forme -->
     <div class="pick">
       <div v-if="targets.length" class="chips" aria-label="Your ores">
-        <span v-for="n in targets" :key="n" class="chip" :class="[`r-${ORE_BY_NAME.get(n)!.rarity}`, { on: n === f.mineral }]">
+        <span v-for="n in targets" :key="n" class="chip" :class="[`r-${rarityOf(n)}`, { on: n === f.mineral }]">
           <button type="button" :aria-pressed="n === f.mineral" @click="f.mineral = n">{{ n }}</button>
           <button type="button" class="rm" :aria-label="`Remove ${n}`" title="Remove from your list" @click="removeOre(n)">
             <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
           </button>
         </span>
       </div>
-      <select v-model="f.mineral" aria-label="Ore">
-        <option v-for="o in sorted" :key="o.name" :value="o.name">{{ o.name }}</option>
+      <select v-model="f.mineral" aria-label="Ore or commodity">
+        <optgroup v-for="g in groups" :key="g.key" :label="g.label">
+          <option v-for="o in g.list" :key="o.name" :value="o.name">{{ o.name }}</option>
+        </optgroup>
       </select>
       <button type="button" class="add-ore" :disabled="f.ores.includes(f.mineral)" :title="f.ores.includes(f.mineral) ? 'Already in your list' : `Keep ${f.mineral} in your list`" @click="addOre">+ Add</button>
-      <div v-if="f.mode === 'sell'" class="seg" role="group" aria-label="Form">
+      <div v-if="mode === 'sell' && twoForms" class="seg" role="group" aria-label="Form">
         <button v-for="fm in (['refined', 'raw'] as const)" :key="fm" type="button" :class="{ on: form === fm }" :aria-pressed="form === fm" :disabled="!formOk(fm)" :title="formOk(fm) ? '' : 'Not traded in this form on UEX'" @click="f.form = fm">
           {{ FORM_LABEL[fm] }}
         </button>
       </div>
-      <label v-if="f.mode === 'sell'" class="qty">
+      <label v-if="mode === 'sell'" class="qty">
         <span>Quantity</span>
         <span class="field"><input :value="f.scu || ''" type="text" inputmode="decimal" placeholder="0" aria-label="Quantity in SCU" @input="setQty(($event.target as HTMLInputElement).value)" /><b>SCU</b></span>
       </label>
     </div>
 
     <!-- Mine : lieux du jeu pour ce minerai, « + Route » en fait un arrêt de minage -->
-    <template v-if="f.mode === 'mine'">
+    <template v-if="mode === 'mine'">
       <div class="head" :class="`r-${ore.rarity}`">
         <b class="name">{{ ore.name }}</b>
-        <span class="sum"><span class="cur"><small>Signature</small>RS {{ ore.rs }}</span></span>
+        <span class="sum"><span class="cur"><small>Signature</small>{{ ore.rs ? `RS ${ore.rs}` : 'Ground deposit' }}</span></span>
       </div>
-      <div class="modes" role="tablist" aria-label="Mode"><button v-for="md in MODES" :key="md.key" type="button" role="tab" :class="{ on: f.mode === md.key }" :aria-selected="f.mode === md.key" @click="f.mode = md.key">{{ md.label }}</button></div>
+      <div class="modes" role="tablist" aria-label="Mode"><button v-for="md in MODES" :key="md.key" type="button" role="tab" :class="{ on: mode === md.key }" :aria-selected="mode === md.key" :disabled="md.key === 'mine' && !canMine" :title="md.key === 'mine' && !canMine ? 'Not mined: no locations for it' : ''" @click="f.mode = md.key">{{ md.label }}</button></div>
       <HotspotList :material="materialOf(f.mineral)" :limit="10" />
       <p class="hint">Locations from the game data (Star Citizen Wiki). + Route adds a mining stop before your sell stops.</p>
     </template>
@@ -141,12 +166,15 @@ const MODES = [
     <div class="head" :class="`r-${ore.rarity}`">
       <b class="name">{{ ore.name }}</b>
       <span class="sum">
-        <span :class="{ cur: form === 'refined' }"><small>Best refined</small>{{ best?.refined != null ? aUEC(best.refined) : '—' }}</span>
-        <span :class="{ cur: form === 'raw' }"><small>Best raw ore</small>{{ best?.raw != null ? aUEC(best.raw) : '—' }}</span>
+        <template v-if="twoForms">
+          <span :class="{ cur: form === 'refined' }"><small>Best refined</small>{{ best?.refined != null ? aUEC(best.refined) : '—' }}</span>
+          <span :class="{ cur: form === 'raw' }"><small>Best raw ore</small>{{ best?.raw != null ? aUEC(best.raw) : '—' }}</span>
+        </template>
+        <span v-else class="cur"><small>Best price</small>{{ best?.refined != null ? aUEC(best.refined) : '—' }}</span>
         <small class="unit">aUEC / SCU</small>
       </span>
     </div>
-    <div class="modes" role="tablist" aria-label="Mode"><button v-for="md in MODES" :key="md.key" type="button" role="tab" :class="{ on: f.mode === md.key }" :aria-selected="f.mode === md.key" @click="f.mode = md.key">{{ md.label }}</button></div>
+    <div class="modes" role="tablist" aria-label="Mode"><button v-for="md in MODES" :key="md.key" type="button" role="tab" :class="{ on: mode === md.key }" :aria-selected="mode === md.key" :disabled="md.key === 'mine' && !canMine" :title="md.key === 'mine' && !canMine ? 'Not mined: no locations for it' : ''" @click="f.mode = md.key">{{ md.label }}</button></div>
 
     <MarketFilters price />
 
@@ -164,7 +192,7 @@ const MODES = [
           <small class="path">{{ where(oneStop.stop.terminal) }}</small>
         </div>
         <ul class="goods">
-          <li v-for="l in oneStop.stop.lines" :key="l.item.key" :class="`r-${ORE_BY_NAME.get(l.item.label)?.rarity}`">
+          <li v-for="l in oneStop.stop.lines" :key="l.item.key" :class="`r-${rarityOf(l.item.label)}`">
             <span>{{ l.item.label }}<em v-if="lineOf(l).form === 'raw'"> raw</em></span>{{ aUEC(l.offer.price) }}
           </li>
         </ul>
@@ -173,7 +201,7 @@ const MODES = [
       </section>
 
       <p v-if="form === 'raw'" class="hint">Raw ore is bought by refinery terminals. Their prices are rarely reported, so check how old they are. Refining yields and fees aren't included.</p>
-      <p v-if="!list.length" class="state">No terminal buys {{ ore.name }} ({{ FORM_LABEL[form].toLowerCase() }}) with these filters.</p>
+      <p v-if="!list.length" class="state">No terminal buys {{ ore.name }}<template v-if="twoForms"> ({{ FORM_LABEL[form].toLowerCase() }})</template> with these filters.</p>
 
       <!-- offres : meilleur prix en premier -->
       <ol v-else class="offers">
@@ -241,8 +269,13 @@ const MODES = [
     text-transform: uppercase;
     cursor: pointer;
 
-    &:hover {
+    &:hover:not(:disabled) {
       color: var(--text);
+    }
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: default;
     }
 
     &.on {

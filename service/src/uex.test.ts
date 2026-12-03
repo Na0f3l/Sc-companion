@@ -1,7 +1,7 @@
 // Tests de l'assemblage des données UEX (sans réseau) : `npm test` dans service/.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildMarket } from './uex.ts'
+import { buildMarket, pickPlaces } from './uex.ts'
 
 const terminal = (id: number, name: string) => ({ id, name, full: name, type: 'commodity', system: 'Stanton', planet: null, moon: null, station: null, city: null, outpost: null, poi: null, live: true, available: true, version: '4.10.3' })
 
@@ -39,4 +39,25 @@ test('buildMarket: tolerates missing optional resources', () => {
   const m = buildMarket({ prices: [], raw: [], terminals: [], commodities: [], status: {}, versions: {} })
   assert.deepEqual(m.sell, [])
   assert.equal(m.gameVersion, null)
+})
+
+test('pickPlaces: live destinations only, readable path, no duplicate, sorted', () => {
+  const row = (name: string, extra: Record<string, unknown> = {}) => ({ name, is_available_live: 1, star_system_name: 'Stanton', ...extra })
+  const p = pickPlaces({
+    planets: [row('Hurston'), row('Old', { is_available_live: 0 })],
+    moons: [row('Arial', { planet_name: 'Hurston' })],
+    orbits: [row('Hurston Lagrange Point 1', { is_lagrange: 1 }), row('Pyro Gateway (Stanton system)', { is_jump_point: 1 })],
+    stations: [row('Everus Harbor', { planet_name: 'Hurston' })],
+    cities: [],
+    outposts: [row('HDMS-Edmond', { planet_name: 'Hurston', moon_name: 'Arial' }), row('HDMS-Edmond', { planet_name: 'Hurston', moon_name: 'Arial' })],
+    poi: [row('Some UGF', { type: 'Outpost', subtype: 'Underground Facility (UGF)', planet_name: 'Hurston' })],
+  })
+  assert.deepEqual(p, [
+    ['Arial', 'Stanton', 'Stanton › Hurston', 'Moon'],
+    ['Everus Harbor', 'Stanton', 'Stanton › Hurston', 'Station'],
+    ['HDMS-Edmond', 'Stanton', 'Stanton › Hurston › Arial', 'Outpost'],
+    ['Hurston', 'Stanton', 'Stanton', 'Planet'],
+    ['Hurston Lagrange Point 1', 'Stanton', 'Stanton', 'Lagrange point'],
+    ['Some UGF', 'Stanton', 'Stanton › Hurston', 'UGF'],
+  ])
 })

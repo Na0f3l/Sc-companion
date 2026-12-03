@@ -1,7 +1,7 @@
 // Tests de la route de revente : `npm test` dans interface/.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addToRoute, inRoute, move, removeGood, removeItem, routeRevenue, stopRevenue, type RouteStop } from '../route.ts'
+import { addToRoute, inRoute, move, removeGood, removeItem, addVisit, inVisits, routeRevenue, stopRevenue, type RouteStop } from '../route.ts'
 
 const orison = { terminalId: 1, name: 'Orison', where: 'Stanton › Crusader › Orison' }
 const lorville = { terminalId: 2, name: 'Lorville', where: 'Stanton › Hurston › Lorville' }
@@ -90,4 +90,20 @@ test('addMineStop: mining stops go before the sell stops, same place grouped', (
   assert.ok(!inRoute(r, 0, 'Agricium', 'raw')) // un lieu de minage n'est pas un terminal de vente
   r = removeMine(r, 'CRU L5', 'Asteroid · Stanton', 'Agricium')
   assert.deepEqual(r.map((s) => s.name), ['ARC L3', 'Orison'])
+})
+
+test('addVisit: destination at the end, no items, survives item removals, no duplicate', () => {
+  let r = addToRoute([], { terminalId: 1, name: 'T', where: 'Stanton', items: [{ mineral: 'Gold', form: 'refined', price: 10, scu: 0 }] })
+  r = addVisit(r, { name: 'Daymar', where: 'Stanton › Crusader' })
+  assert.equal(r.length, 2)
+  assert.equal(r[1]!.kind, 'visit')
+  assert.deepEqual(r[1]!.items, [])
+  assert.ok(inVisits(r, 'Daymar', 'Stanton › Crusader'))
+  r[1]!.done = true
+  r = addVisit(r, { name: 'Daymar', where: 'Stanton › Crusader' }) // déjà là : redevient à faire
+  assert.equal(r.length, 2)
+  assert.equal(r[1]!.done, false)
+  r = removeGood(r, 1, 'Gold', 'refined') // le terminal vidé disparaît, la destination reste
+  assert.deepEqual(r.map((s) => s.name), ['Daymar'])
+  assert.equal(addToRoute(r, { terminalId: 0, name: 'X', where: '', items: [] }).length, 2) // jamais fusionné avec une vente
 })

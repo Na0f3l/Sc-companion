@@ -1,7 +1,7 @@
 // Tests des calculs de marché (UEX Corp) : `npm test` dans interface/.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_FILTERS, age, offers, revenue, singleStops, systems, where, type CargoItem, type Market, type MarketTerminal, type SellRow } from '../market.ts'
+import { DEFAULT_FILTERS, age, offers, revenue, singleStops, searchPlaces, systems, where, type Place, type CargoItem, type Market, type MarketTerminal, type SellRow } from '../market.ts'
 
 const NOW = 2_000_000_000 // s
 const DAY = 86_400
@@ -110,4 +110,17 @@ test('helpers: systems, location, age', () => {
   assert.equal(age(NOW - 5 * 3600, NOW), '5 h')
   assert.equal(age(NOW - 3 * DAY, NOW), '3 d')
   assert.equal(age(null, NOW), 'unknown')
+})
+
+test('searchPlaces: every word, accents ignored, system filter, prefix first', () => {
+  const places: Place[] = [
+    ['Arial', 'Stanton', 'Stanton › Hurston', 'Moon'],
+    ['HDMS-Bezdek', 'Stanton', 'Stanton › Hurston › Arial', 'Outpost'],
+    ['Ruin Station', 'Pyro', 'Pyro › Pyro VI', 'Station'],
+  ]
+  assert.deepEqual(searchPlaces(places, 'arial').map((p) => p[0]), ['Arial', 'HDMS-Bezdek'])
+  assert.deepEqual(searchPlaces(places, 'hurston outpost').map((p) => p[0]), ['HDMS-Bezdek'])
+  assert.deepEqual(searchPlaces(places, 'STATIÖN', 'Pyro').map((p) => p[0]), ['Ruin Station'])
+  assert.deepEqual(searchPlaces(places, 'station', 'Stanton'), [])
+  assert.deepEqual(searchPlaces(places, '  '), [])
 })

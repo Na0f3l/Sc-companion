@@ -17,6 +17,10 @@
 .r-common {
   --r: #a9cfcd;
 }
+// gemmes, salvage, marchandises : pas de rareté
+.r-other {
+  --r: #dfe7e8;
+}
 
 button:focus-visible,
 select:focus-visible {

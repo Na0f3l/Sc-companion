@@ -1,17 +1,18 @@
 <script setup lang="ts">
-// Route : arrêts numérotés. Minage (un lieu, les minerais à y chercher) puis vente (un terminal, ce qu'on y vend). Réordonnable par glisser-déposer
+// Route : arrêts numérotés. Minage (un lieu, les minerais à y chercher), vente (un terminal, ce qu'on y vend) et
+// simples destinations (un lieu du jeu, rien de prévu). Réordonnable par glisser-déposer
 // (poignée ⋮⋮, souris comme doigt : événements pointer, pas le drag & drop HTML qui ne marche pas au toucher).
 // Affichée dans l'encart compact (en bas à droite), ouvert depuis Market ; la version complète reste disponible.
 import { computed, ref } from 'vue'
 import { settings } from '@/settings'
-import { isMine, move, removeItem, routeRevenue, stopRevenue, type RouteStop } from '@/route'
+import { isMine, isVisit, move, removeItem, routeRevenue, stopRevenue, type RouteStop } from '@/route'
 import { aUEC } from '@/market'
 import { ORE_BY_NAME } from '@/ores'
 
 const props = defineProps<{ compact?: boolean }>()
 const f = settings.market
 const route = computed(() => f.route)
-const rarity = (mineral: string) => ORE_BY_NAME.get(mineral)?.rarity ?? ORE_BY_NAME.get(mineral === 'Pressurized Ice' ? 'Ice' : '')?.rarity ?? 'common'
+const rarity = (mineral: string) => ORE_BY_NAME.get(mineral)?.rarity ?? ORE_BY_NAME.get(mineral === 'Pressurized Ice' ? 'Ice' : '')?.rarity ?? 'other'
 
 // ---- glisser-déposer avec aperçu ----
 // La fiche saisie se soulève et suit le pointeur ; les autres glissent pour lui faire place dès qu'elle passe
@@ -87,6 +88,8 @@ function pos(k: number): number {
 }
 
 const toggleDone = (s: RouteStop) => (s.done = !s.done)
+const doneLabel = (s: RouteStop) => (isMine(s) ? 'Mined' : isVisit(s) ? 'Reached' : 'Sold')
+const todoLabel = (s: RouteStop) => (isMine(s) ? 'Mark as mined' : isVisit(s) ? 'Mark as reached' : 'Mark as sold')
 const removeStop = (s: RouteStop) => (f.route = f.route.filter((x) => x.id !== s.id))
 const remove = (s: RouteStop, k: number) => (f.route = removeItem(f.route, s.id, k))
 const clearDone = () => (f.route = f.route.filter((s) => !s.done))
@@ -98,21 +101,21 @@ const anyDone = computed(() => f.route.some((s) => s.done))
   <div class="route" :class="{ compact: props.compact }">
     <p v-if="!route.length" class="empty">
       <template v-if="props.compact">No route yet. Use <b>+ Route</b> in Market (Mine or Sell) to add where you'll go.</template>
-      <template v-else>No route yet. Use <b>+ Route</b> in Market: Mine for where to mine, Sell for where to sell. Then drag the stops into the order you'll fly them.</template>
+      <template v-else>No route yet. Use <b>+ Route</b> in Market: Mine for where to mine, Sell for where to sell, or <b>Add destination</b> for any other place. Then drag the stops into the order you'll fly them.</template>
     </p>
 
     <ol v-else ref="listEl" class="stops" :class="{ sorting: !!drag, instant }">
-      <li v-for="(s, i) in route" :key="s.id" :class="{ mine: isMine(s), done: s.done, dragging: dragging === s.id, settling: settling && dragging === s.id }" :style="rowStyle(i)">
+      <li v-for="(s, i) in route" :key="s.id" :class="{ mine: isMine(s), visit: isVisit(s), done: s.done, dragging: dragging === s.id, settling: settling && dragging === s.id }" :style="rowStyle(i)">
         <button type="button" class="grip" title="Drag to reorder" aria-label="Drag to reorder" @pointerdown="grab($event, i)" @pointermove="moveDrag" @pointerup="drop" @pointercancel="drop">
           <svg viewBox="0 0 8 14" aria-hidden="true"><circle cx="2" cy="2" r="1" /><circle cx="6" cy="2" r="1" /><circle cx="2" cy="7" r="1" /><circle cx="6" cy="7" r="1" /><circle cx="2" cy="12" r="1" /><circle cx="6" cy="12" r="1" /></svg>
         </button>
         <span class="n">{{ pos(i) }}</span>
         <div class="body">
           <div class="dest">
-            <b><i v-if="isMine(s)" class="kind">Mine</i>{{ s.name }}</b>
+            <b><i v-if="isMine(s)" class="kind">Mine</i><i v-else-if="isVisit(s)" class="kind">Go</i>{{ s.name }}</b>
             <small v-if="!props.compact || !s.done">{{ s.where }}</small>
           </div>
-          <ul class="goods">
+          <ul v-if="s.items.length" class="goods">
             <li v-for="(it, k) in s.items" :key="`${it.mineral}:${it.form}`" :class="`r-${rarity(it.mineral)}`">
               <span class="ore">{{ it.mineral }}<em v-if="it.form === 'raw'"> raw</em></span>
               <span v-if="!isMine(s)" class="num">
@@ -125,7 +128,7 @@ const anyDone = computed(() => f.route.some((s) => s.done))
           </ul>
         </div>
         <span v-if="!props.compact && stopRevenue(s)" class="rev">{{ aUEC(stopRevenue(s)) }}</span>
-        <button type="button" class="check" :class="{ on: s.done }" :aria-pressed="s.done" :title="s.done ? (isMine(s) ? 'Mined' : 'Sold') + ' · click to undo' : isMine(s) ? 'Mark as mined' : 'Mark as sold'" @click="toggleDone(s)">
+        <button type="button" class="check" :class="{ on: s.done }" :aria-pressed="s.done" :title="s.done ? doneLabel(s) + ' · click to undo' : todoLabel(s)" @click="toggleDone(s)">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
         </button>
         <button type="button" class="x" :aria-label="`Remove ${s.name}`" title="Remove stop" @click="removeStop(s)">
@@ -262,6 +265,16 @@ const anyDone = computed(() => f.route.some((s) => s.done))
 // arrêt de minage : liseré et étiquette ambre (les ventes restent cyan)
 .stops > li.mine {
   border-left-color: var(--amber);
+}
+
+// simple destination : liseré et étiquette discrets
+.stops > li.visit {
+  border-left-color: var(--muted);
+
+  .kind {
+    border-color: var(--muted);
+    color: var(--muted);
+  }
 }
 
 .kind {

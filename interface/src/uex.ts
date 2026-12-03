@@ -3,7 +3,7 @@
 //    sans service (mode démo hébergé), repli sur la copie statique /data/market.json ;
 //  - GET /uex/status : version du jeu de l'instantané et celle suivie aujourd'hui par UEX (vérifiée au démarrage
 //    du service) → bouton « Update » mis en avant quand elles diffèrent ;
-//  - POST /uex/update : le service télécharge un nouvel instantané (6 requêtes UEX), puis on le recharge.
+//  - POST /uex/update : le service télécharge un nouvel instantané (prix + destinations, 13 requêtes UEX), puis on le recharge.
 import { shallowRef } from 'vue'
 import type { Market } from './market'
 
@@ -35,7 +35,10 @@ export function loadMarket(again = false): Promise<void> {
   marketState.value = 'loading'
   running = (async () => {
     try {
-      market.value = await getJson<Market>('/uex/market').catch(() => getJson<Market>('/data/market.json'))
+      const m = await getJson<Market>('/uex/market').catch(() => getJson<Market>('/data/market.json'))
+      // instantané mis à jour avant la 0.3.2 (sans destinations) : celles de la copie livrée
+      if (!m.places?.length) m.places = (await getJson<Market>('/data/market.json').catch(() => null))?.places ?? []
+      market.value = m
       marketState.value = 'ok'
       marketError.value = ''
     } catch (e) {
@@ -47,7 +50,7 @@ export function loadMarket(again = false): Promise<void> {
   return running
 }
 
-/** Nouvel instantané depuis UEX Corp (~6-10 s), puis rechargement. */
+/** Nouvel instantané depuis UEX Corp (~15-20 s), puis rechargement. */
 export async function updateMarket(): Promise<void> {
   updating.value = true
   try {

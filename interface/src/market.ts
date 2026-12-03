@@ -36,6 +36,24 @@ export interface Market {
   commodities: Record<number, { name: string; code: string | null }>
   terminals: Record<number, MarketTerminal>
   sell: SellRow[]
+  places?: Place[] // toutes les destinations du jeu (absent des instantanés d'avant la 0.3.2)
+}
+
+/** Destination du jeu : [nom, système, localisation lisible, genre]. */
+export type Place = [string, string, string, string]
+
+/**
+ * Destinations dont le nom ou la localisation contient tous les mots tapés (casse et accents ignorés), filtrées
+ * par système. Les noms qui commencent par la recherche d'abord, puis par ordre alphabétique.
+ */
+export function searchPlaces(places: Place[], query: string, system = '', limit = 8): Place[] {
+  const norm = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  const q = norm(query.trim())
+  if (!q) return []
+  const words = q.split(/\s+/)
+  const hits = places.filter((p) => (!system || p[1] === system) && words.every((w) => norm(`${p[0]} ${p[2]} ${p[3]}`).includes(w)))
+  const starts = (p: Place) => (norm(p[0]).startsWith(q) ? 0 : 1)
+  return hits.sort((a, b) => starts(a) - starts(b) || a[0].localeCompare(b[0])).slice(0, limit)
 }
 
 export interface Filters {

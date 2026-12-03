@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { settings } from '@/settings'
 // Page principale : choisit les écrans selon le contexte du personnage (à pied / aux commandes).
 import { computed, defineAsyncComponent, onMounted, ref, watch, watchEffect } from 'vue'
 import { ACT, VEH, annunciator, bool, connect, demo, demoView, exitDemo, has, link, showDemo, source, str } from './telemetry'
@@ -86,6 +87,11 @@ function pickTab(view: 'foot' | 'ship'): void {
 const soundGate = ref(true)
 const showGate = computed(() => soundGate.value && soundOn.value && !soundUnlocked.value)
 const mining = ref(false)
+// bouton cristal de l'en-tête : toujours la grande fenêtre (encart compact ouvert : il se ré-agrandit)
+function openMining(): void {
+  settings.mining.compact = false
+  mining.value = true
+}
 const soundLabel = computed(() => (!soundOn.value ? 'Sound off' : soundUnlocked.value ? 'Sound on' : 'Click to enable sound'))
 const IDLE_LABEL: Record<string, string> = { link: 'No link', offline: 'Game not running', menu: 'Main menu', loading: 'Loading', notelemetry: 'No telemetry' }
 // ?rocks : garde l'écran d'attente (et son mini-jeu) même en partie, pour y jouer sur un autre appareil.
@@ -159,7 +165,7 @@ const TABS = [
           </svg>
         </button>
         <!-- Mining Signature Finder : signatures radar des minerais, utilisable sans le jeu -->
-        <button type="button" class="test icon" :class="{ on: mining }" title="Mining signatures" aria-label="Mining signatures" @click="mining = true">
+        <button type="button" class="test icon" :class="{ on: mining }" title="Mining signatures" aria-label="Mining signatures" @click="openMining">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 3 18 9 12 21 6 9Z" />
             <path d="M6 9h12M9.5 9 12 21l2.5-12" />
