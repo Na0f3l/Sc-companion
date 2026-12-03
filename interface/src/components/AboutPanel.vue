@@ -2,6 +2,7 @@
 // Fenêtre « About » (menu) : ce que fait l'appli, crédits (schéma de télémétrie, données vaisseaux, sons, polices,
 // bibliothèques) et mentions légales (licence MIT, projet de fan non officiel, données restées sur le PC).
 // Les licences des bibliothèques ont été relevées dans leur package.json (2026-11-25).
+import { backdropClick } from '@/backdrop'
 import { ref } from 'vue'
 
 const dlg = ref<HTMLDialogElement | null>(null)
@@ -10,7 +11,7 @@ defineExpose({ open })
 
 // clic sur le fond (en dehors de la boîte) : fermer
 function onClick(e: MouseEvent): void {
-  if (e.target === dlg.value) dlg.value?.close()
+  if (backdropClick(e, dlg.value)) dlg.value?.close()
 }
 
 const REPO = 'https://github.com/Na0f3l/Sc-companion'

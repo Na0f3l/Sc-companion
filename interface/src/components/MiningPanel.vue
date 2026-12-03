@@ -5,6 +5,7 @@
 // qui laisse voir et utiliser l'écran du vaisseau derrière.
 // Indépendant de la télémétrie et de l'état du jeu. Chargé seulement à la première ouverture (App.vue).
 // Données : src/data/mining.json (à mettre à jour après un patch) ; calculs : src/mining.ts (testés).
+import { backdropClick } from '@/backdrop'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import data from '@/data/mining.json'
 import { MAX_ROCKS_LIMIT, byName, rocksFor, type Signature, byRarity, clampMax, clipboardText, identify, multiples, parseSignature, type Mineral, type Rarity } from '@/mining'
@@ -121,7 +122,7 @@ const onDialogClose = () => {
   if (!m.compact) close()
 }
 function onClick(e: MouseEvent): void {
-  if (e.target === dlg.value) close()
+  if (backdropClick(e, dlg.value)) close()
 }
 
 // ---- Sélection des minerais ----

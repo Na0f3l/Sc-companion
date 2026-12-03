@@ -2,6 +2,7 @@
 // Panneau « Sessions » (bouton dossier de l'en-tête, même sur PC et téléphone) : sessions de jeu enregistrées par le
 // service (service/src/sessions.ts), puis l'analyse d'une session : résumé, grande courbe, liste des événements.
 // Les 5 dernières sessions sont gardées ; ★ en garde une indéfiniment. Rien n'est chargé tant qu'il est fermé.
+import { backdropClick } from '@/backdrop'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import EventPicto, { type EventLevel, type GameEvent } from './EventPicto.vue'
 import SessionChart from './SessionChart.vue'
@@ -141,7 +142,7 @@ async function remove(id: string): Promise<void> {
 
 // clic sur le fond (en dehors de la boîte) : fermer
 function onClick(e: MouseEvent): void {
-  if (e.target === dlg.value) close()
+  if (backdropClick(e, dlg.value)) close()
 }
 
 // ---- Mise en forme ------------------------------------------------------------------------------

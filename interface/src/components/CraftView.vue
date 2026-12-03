@@ -32,6 +32,28 @@ const whereLine = computed(() => {
   return lines.find((l) => l.name === where.value) ?? lines[0] ?? null
 })
 
+// ---- survol d'un objet (liste ou résultats de recherche) : ce qu'il demande, pour sa quantité ----
+// Petit panneau à droite de la colonne (la liste défile : il est posé sur .catalog, pas dans la liste).
+const catalogEl = ref<HTMLElement>()
+const peek = ref<{ id: string; top: number } | null>(null)
+function showPeek(e: Event, id: string): void {
+  const box = catalogEl.value
+  if (!box || !byId.value.get(id)) return
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const b = box.getBoundingClientRect()
+  const scale = b.width / box.offsetWidth || 1 // zoom CSS de la page / de la fenêtre
+  peek.value = { id, top: (r.top - b.top) / scale }
+}
+const peekItem = computed(() => {
+  const p = peek.value
+  if (!p || !data.value) return null
+  const b = byId.value.get(p.id)
+  // dans la liste : sa quantité ; sinon celle saisie avant « Add »
+  const it = c.list.find((x) => x.id === p.id) ?? { id: p.id, qty: qtyOf(p.id) }
+  if (!b) return null
+  return { b, qty: it.qty, top: p.top, ...totals([it], data.value, ORES) }
+})
+
 const sub = (b: Blueprint) => [b.type, b.size !== null ? `S${b.size}` : '', duration(b.time)].filter(Boolean).join(' · ')
 const inList = (id: string) => c.list.some((x) => x.id === id)
 // quantité saisie dans le catalogue, par blueprint (1 par défaut), avant « Add »
@@ -41,6 +63,7 @@ function setPending(id: string, raw: string): void {
   const n = Math.floor(Number(raw))
   pending[id] = Number.isFinite(n) && n >= 1 ? Math.min(n, 999) : 1
 }
+const bumpPending = (id: string, d: number) => (pending[id] = Math.min(999, Math.max(1, qtyOf(id) + d)))
 // « Add » : dans la liste, et ses minerais de vaisseau rejoignent les cibles de Prospecting et les minerais de Market
 function add(id: string): void {
   c.list = addItem(c.list, id, qtyOf(id))
@@ -92,7 +115,7 @@ onMounted(() => void loadBlueprints())
 
     <div v-else class="cols">
       <!-- catalogue : recherche par nom, type ou matériau -->
-      <aside class="catalog" aria-label="Blueprints">
+      <aside ref="catalogEl" class="catalog" aria-label="Blueprints">
         <!-- liste de fabrication (quantités, retrait), au-dessus de la recherche -->
         <header v-if="c.list.length" class="h">
           <h3>Build list</h3>
@@ -100,7 +123,7 @@ onMounted(() => void loadBlueprints())
           <button type="button" class="link" @click="c.list = []">Clear</button>
         </header>
         <ul v-if="c.list.length" class="build">
-          <li v-for="it in c.list" :key="it.id" :class="{ gone: !byId.get(it.id) }">
+          <li v-for="it in c.list" :key="it.id" :class="{ gone: !byId.get(it.id) }" @mouseenter="showPeek($event, it.id)" @mouseleave="peek = null">
             <span class="qty">
               <button type="button" aria-label="Fewer" @click="bump(it.id, -1)">−</button>
               <input :value="it.qty" type="text" inputmode="numeric" aria-label="Quantity" @change="setQty(it.id, ($event.target as HTMLInputElement).value)" />
@@ -118,6 +141,17 @@ onMounted(() => void loadBlueprints())
           </li>
         </ul>
 
+        <!-- survol : matériaux de cet objet -->
+        <div v-if="peekItem" class="peek" :style="{ top: `${peekItem.top}px` }" role="tooltip">
+          <b>{{ peekItem.qty }} × {{ peekItem.b.name }}</b>
+          <ul>
+            <li v-for="l in peekItem.lines" :key="l.name" :class="l.ore ? `r-${ORE_BY_NAME.get(l.ore)?.rarity}` : 'r-other'">
+              <span class="n">{{ amount(l.qty, l.unit) }}</span>{{ l.name }}
+            </li>
+          </ul>
+          <small>{{ duration(peekItem.time) }}</small>
+        </div>
+
         <input v-model="c.query" class="search" type="search" placeholder="Name, type or material…" aria-label="Search blueprints" autocomplete="off" spellcheck="false" />
         <select v-model="c.type" aria-label="Type">
           <option value="">All types</option>
@@ -125,7 +159,7 @@ onMounted(() => void loadBlueprints())
         </select>
         <div class="count">{{ found.length }} blueprint{{ found.length === 1 ? '' : 's' }}</div>
         <ul class="results">
-          <li v-for="b in found.slice(0, SHOWN)" :key="b.id" class="bp" :class="{ on: inList(b.id) }">
+          <li v-for="b in found.slice(0, SHOWN)" :key="b.id" class="bp" :class="{ on: inList(b.id) }" @mouseenter="showPeek($event, b.id)" @mouseleave="peek = null">
             <span class="name">{{ b.name }}<em v-if="b.variant"> {{ b.variant }}</em></span>
             <small>{{ sub(b) }}</small>
             <span v-if="inList(b.id)" class="qty">
@@ -133,15 +167,18 @@ onMounted(() => void loadBlueprints())
               <input :value="c.list.find((x) => x.id === b.id)!.qty" type="text" inputmode="numeric" :aria-label="`Quantity of ${b.name}`" @change="setQty(b.id, ($event.target as HTMLInputElement).value)" />
               <button type="button" aria-label="More" @click="bump(b.id, 1)">+</button>
             </span>
-            <input
-              v-else
-              :value="qtyOf(b.id)"
-              type="text"
-              inputmode="numeric"
-              :aria-label="`Quantity of ${b.name}`"
-              @change="setPending(b.id, ($event.target as HTMLInputElement).value)"
-              @keydown.enter="setPending(b.id, ($event.target as HTMLInputElement).value); add(b.id)"
-            />
+            <span v-else class="qty">
+              <button type="button" aria-label="Fewer" @click="bumpPending(b.id, -1)">−</button>
+              <input
+                :value="qtyOf(b.id)"
+                type="text"
+                inputmode="numeric"
+                :aria-label="`Quantity of ${b.name}`"
+                @change="setPending(b.id, ($event.target as HTMLInputElement).value)"
+                @keydown.enter="setPending(b.id, ($event.target as HTMLInputElement).value); add(b.id)"
+              />
+              <button type="button" aria-label="More" @click="bumpPending(b.id, 1)">+</button>
+            </span>
             <button v-if="inList(b.id)" type="button" class="rm" :aria-label="`Remove ${b.name}`" title="Remove from your build list" @click="remove(b.id)">✕</button>
             <button v-else type="button" class="add" :title="`Add ${b.name} to your build list`" @click="add(b.id)">Add</button>
           </li>
@@ -276,6 +313,60 @@ onMounted(() => void loadBlueprints())
 .count {
   @include label;
   font-size: 9px;
+}
+
+// survol d'un objet de la liste : panneau à droite de la colonne, à hauteur de la ligne
+.peek {
+  @include bevel(6px);
+  position: absolute;
+  left: calc(100% + 6px);
+  z-index: 6;
+  min-width: 190px;
+  max-width: 300px;
+  padding: 8px 10px;
+  border: 1px solid var(--cyan-dim);
+  background: var(--panel);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 55%);
+  pointer-events: none;
+
+  > b {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--text);
+    font: 600 12px var(--font-ui);
+  }
+
+  ul {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    padding-left: 6px;
+    border-left: 2px solid var(--r);
+    color: var(--r);
+    font: 700 11px var(--font-num);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .n {
+    @include numeric;
+    margin-right: 6px;
+    color: var(--text);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  small {
+    display: block;
+    margin-top: 6px;
+    color: var(--muted);
+    font: 500 10px var(--font-ui);
+  }
 }
 
 // liste de fabrication en haut de la colonne : défile seule si elle est longue, la recherche reste visible
@@ -564,8 +655,10 @@ em {
 }
 
 // quantité : − [n] +
+// − n + collés : ni écart entre champ et boutons, ni marge intérieure (un 100+ tient sans être coupé)
 .qty {
   display: inline-flex;
+  gap: 0;
   height: 26px;
 
   button {
@@ -584,6 +677,8 @@ em {
   input {
     @include numeric;
     width: 38px;
+    margin: 0;
+    padding: 0;
     border: 1px solid var(--line);
     border-right: 0;
     border-left: 0;

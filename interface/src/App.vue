@@ -82,10 +82,14 @@ function pickTab(view: 'foot' | 'ship'): void {
   if (demo.value) showDemo(view)
   else peek.value = view === 'foot'
 }
-// voile d'accueil : force le premier clic (qui déverrouille l'audio) ailleurs que sur le bouton son,
-// sinon ce clic-là coupait le son. Disparaît au clic, ou dès que l'audio est déverrouillé (touche clavier).
-const soundGate = ref(true)
-const showGate = computed(() => soundGate.value && soundOn.value && !soundUnlocked.value)
+// son pas encore autorisé par le navigateur : texte jaune dans l'en-tête (à la place de « online · live game »),
+// n'importe quel clic ou touche l'autorise (sound.ts). Plus de voile plein écran (jugé trop envahissant).
+const soundHint = computed(() => soundOn.value && !soundUnlocked.value)
+// le clic qui déverrouille l'audio ne doit pas aussi couper le son : état relevé au pointerdown du bouton,
+// avant que l'écouteur de window (sound.ts) ne déverrouille
+let soundArmed = false
+const armSound = (): void => void (soundArmed = soundUnlocked.value)
+const soundClick = (): void => void (soundArmed && toggleSound())
 const mining = ref(false)
 // bouton cristal de l'en-tête : toujours la grande fenêtre (encart compact ouvert : il se ré-agrandit)
 function openMining(): void {
@@ -133,7 +137,8 @@ const TABS = [
       <span v-if="gameMode" class="gmode" :class="gameMode">{{ MODE_LABEL[gameMode] }}</span>
       <!-- groupe de droite : reste collé à droite, même quand l'en-tête passe sur deux lignes -->
       <div class="right">
-        <div v-if="!demo" class="feed">{{ link }}<template v-if="source"> · {{ source === 'replay' ? 'capture replay' : 'live game' }}</template></div>
+        <div v-if="soundHint" class="feed hint" role="status">Click to enable sound</div>
+        <div v-else-if="!demo" class="feed">{{ link }}<template v-if="source"> · {{ source === 'replay' ? 'capture replay' : 'live game' }}</template></div>
         <button v-if="demo" type="button" class="test call" @click="exitDemo">Exit<span class="long"> preview</span></button>
         <!-- nouvelle version du jeu sur le wiki : mise à jour des données vaisseaux (affiché seulement dans ce cas) -->
         <DataUpdate />
@@ -146,7 +151,9 @@ const TABS = [
           :title="soundLabel"
           :aria-label="soundLabel"
           :aria-pressed="soundOn"
-          @click="soundUnlocked && toggleSound()"
+          @pointerdown="armSound"
+          @keydown.enter.space="armSound"
+          @click="soundClick"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path class="spk" d="M4 9h4l5-4v14l-5-4H4z" />
@@ -214,16 +221,6 @@ const TABS = [
       <FootView v-else-if="ctx === 'pied'" />
     </Transition>
 
-    <Transition name="swap">
-      <button v-if="showGate" type="button" class="gate" @click="soundGate = false">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path class="spk" d="M4 9h4l5-4v14l-5-4H4z" />
-          <path d="M16 9.5a3.5 3.5 0 0 1 0 5" />
-          <path d="M18.5 7a7 7 0 0 1 0 10" />
-        </svg>
-        Click to enable sound
-      </button>
-    </Transition>
   </main>
 </template>
 
@@ -367,6 +364,19 @@ const TABS = [
   @media (max-width: 900px) {
     display: none;
   }
+
+  // son à autoriser : en jaune, qui pulse doucement, et toujours affiché (même sur petit écran)
+  &.hint {
+    display: block;
+    color: var(--amber);
+    animation: hint-pulse 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes hint-pulse {
+  50% {
+    opacity: 0.5;
+  }
 }
 
 // bouton picto (son) : même hauteur que les boutons texte
@@ -499,45 +509,6 @@ const TABS = [
   opacity: 0;
 }
 
-// Voile d'accueil (son) : tout l'écran, au-dessus de tout, un clic n'importe où le ferme
-.gate {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  border: 0;
-  background: rgb(0 0 0 / 0.82);
-  color: var(--amber);
-  font: 600 13px var(--font-num);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  cursor: pointer;
-
-  svg {
-    width: 44px;
-    height: 44px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    animation: gate-pulse 1.6s ease-in-out infinite;
-  }
-
-  .spk {
-    fill: currentColor;
-  }
-}
-
-@keyframes gate-pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
 
 // ---- Téléphone : en-tête sur une ligne, marges et onglets réduits ----
 @include phone {

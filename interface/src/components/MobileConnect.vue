@@ -3,6 +3,7 @@
 // le téléphone, et une aide en cas de souci (réseau privé, pare-feu…).
 // Affiché seulement quand la page est ouverte sur le PC lui-même (localhost) : sur le téléphone, ça ne sert à rien.
 // Le générateur de QR code n'est chargé qu'à l'ouverture (import dynamique) : rien en mémoire le reste du temps.
+import { backdropClick } from '@/backdrop'
 import { ref } from 'vue'
 
 const onPc = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
@@ -54,7 +55,7 @@ async function draw(): Promise<void> {
 
 // clic sur le fond (en dehors de la boîte) : fermer
 function onClick(e: MouseEvent): void {
-  if (e.target === dlg.value) dlg.value?.close()
+  if (backdropClick(e, dlg.value)) dlg.value?.close()
 }
 
 const PORT = location.port || '2950'
