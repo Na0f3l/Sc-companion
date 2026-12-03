@@ -14,7 +14,7 @@ import { ACT, FLI, VEH, annunciator, annunciatorFlashing, bool, has, num, str } 
 import { type SoundKind, playAlert } from './sound'
 import { type AlertGroup, alertEnabled, alertSoundEnabled, componentAlertEnabled, settings } from './settings'
 import { flash, hitRecently } from './hit'
-import { crash, gearDown, skim } from './crash'
+import { calmFlight, crash, gearDown, skim } from './crash'
 
 export type AlertLevel = 'critical' | 'warning' | 'info'
 
@@ -111,8 +111,10 @@ function above(key: string, on: () => number, margin: number, scale = 1): () => 
  * Collision : voyant PROX du vaisseau au rouge, sauf en manœuvre de décollage / atterrissage :
  * train sorti, ou vitesse sous `minSpeed` (le voyant s'allume normalement près des hangars et des pads).
  */
+// Vol bas et lent dans l'atmosphère (sous 300 m/s, crash.ts) : le voyant s'allume sans cesse près du relief,
+// pas d'alerte (rase-mottes, minage). Dans l'espace, le seuil de 60 m/s reste (stations, vaisseaux).
 const proximity = (level: 'minor' | 'major', minSpeed: number) =>
-  annunciator('prox') === level && !gearDown() && num(`${FLI}speed`) >= minSpeed
+  annunciator('prox') === level && !gearDown() && num(`${FLI}speed`) >= minSpeed && !calmFlight()
 // PROX (COLL dans le jeu) rouge (dès 60 m/s, train rentré) : « Collision imminent » (rouge)
 // (choix de l'utilisateur, 2026-11-25). PROX orange, mêmes conditions : « Collision risk » (orange), préavis
 // demandé par l'utilisateur (2026-11-27). Un posé (train sorti, moins de 60 m/s, posé) reste silencieux.

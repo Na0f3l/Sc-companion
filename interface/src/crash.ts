@@ -7,7 +7,13 @@
 //  - l'ancien calcul (altitude radar ÷ vitesse de descente) prenait donc l'altitude pour la hauteur et
 //    prévenait 2 à 3 s avant l'impact.
 //
-// Calcul :
+// DEPUIS LE 2026-12-03 : HAUTEUR D'ALERTE selon la vitesse verticale (warnHeight), fixée par l'utilisateur :
+// 20 m/s → 40 m, 200 m/s → 1 km, 1000 m/s → ~20 km. Forme d'une distance de freinage : 1,67 × v + v² / 60
+// (60 = 2 × 30 m/s², vaisseau de référence), le second terme modulé par le freinage vertical du vaisseau
+// (lourd : prévenu plus tôt ; agile : plus tard). Orange sous cette hauteur, rouge sous la moitié.
+// Descendre lentement ne sonne qu'au ras du sol ; foncer vers le sol prévient tôt.
+//
+// Ancien calcul (distance d'arrêt seule, gardé pour le rouge) :
 //  - distance d'arrêt = vitesse de descente × temps de réaction + v² / (2 × décélération) ;
 //  - décélération = poussée verticale du vaisseau (G « Up » de SPViewer, voir ships.ts) moins la gravité,
 //    comptée à 1 g (la plupart des planètes) : un Gladius freine à ~8,9 g, une Mk V à ~1 g seulement ;
@@ -18,6 +24,13 @@
 //    sol jamais vu : pas d'alerte (blindSink). Jamais moins que la portée du radar (450 m).
 //    Rejoué sur les captures Mk V : orange 15 et 22 s avant l'impact, rouge à l'apparition du sol.
 // Train sorti ou vaisseau posé : aucune alerte (atterrissage voulu).
+//
+// Rase-mottes (2026-12-03, alertes en continu en minage « low fly ») : la vitesse verticale du jeu est mesurée
+// par rapport au niveau zéro de la planète (vérifié sur captures : elle suit la variation d'altitude). Suivre
+// une pente qui descend donne donc −30 m/s sans jamais se rapprocher du sol. Radar valide : la vitesse
+// d'approche retenue est la PLUS FAIBLE de la descente et du rapprochement réel du sol (hauteur radar qui
+// baisse) : il faut descendre ET se rapprocher du sol. Pente qui descend : rapprochement ~0 ; bosse survolée :
+// descente ~0 ; vraie chute : les deux.
 import { computed } from 'vue'
 import { FLI, NO_VALUE, VEH, bool, has, num, str } from './telemetry'
 import { shipInfo } from './ships'
@@ -28,10 +41,30 @@ const DEFAULT_UP_G = 3 // vaisseau inconnu de ships.json
 const RADAR_MAX = 600 // m : au-dessus, une altitude radar égale à l'altitude est la valeur de repli du jeu
 const RADAR_RANGE = 450 // m : hauteur à laquelle le sol apparaît au radar (prudent)
 const MIN_SINK = 10 // m/s : en dessous, approche ou manœuvre près du sol, pas une chute
-const SKIM_SPEED = 100 // m/s : rase-mottes rapide, alerte quand le sol est à moins de skimLead s
-// Préavis orange (radar valide) : « Descent too fast » quand la distance d'arrêt × 1,6 dépasse la hauteur,
-// avant le rouge « Crash imminent » (distance d'arrêt × 1). Demandé par l'utilisateur (2026-11-27).
-const WARN_FACTOR = 1.6
+// Vol « calme » (rase-mottes, minage) : vitesse sous CALM_SPEED ET pas de plongée (rapprochement du sol sous
+// DIVE_SINK) → pas de « Pull up » ni d'alerte de collision dans l'atmosphère (le voyant COLL du jeu s'allume sans
+// cesse près du relief). Crash / descente : temps avant impact adapté à la vitesse (leadTime). Le but est de prévenir
+// le pilote distrait qui arrive vite sur une planète, pas de harceler celui qui vole bas (demandé le 2026-12-03,
+// deux fois). La vitesse seule ne suffit pas : sur les captures, les vrais piqués (Mk V écrasée) se faisaient
+// entre 160 et 280 m/s, mais en descendant de 130 à 260 m/s.
+export const CALM_SPEED = 300
+const DIVE_SINK = 50
+
+// Freinage vertical du vaisseau de référence (m/s²) : celui de la règle 200 m/s → 1 km
+const REF_BRAKE = 30
+
+/**
+ * Hauteur (m) sous laquelle prévenir, pour une vitesse verticale de descente v (m/s) :
+ * 1,67 × v + v² / (2 × freinage), freinage = celui du vaisseau, compté entre 1/3 et 3 fois la référence.
+ */
+export function warnHeight(v: number): number {
+  const brake = Math.min(REF_BRAKE * 3, Math.max(REF_BRAKE / 3, brakeAccel()))
+  return (5 / 3) * v + (v * v) / (2 * brake)
+}
+// L'orange doit tenir SUSTAIN_MS avant de s'afficher : une bosse, un rocher ou un creux survolé ne suffit pas.
+// Le rouge n'attend pas (vraie chute : chaque dixième de seconde compte).
+const SUSTAIN_MS = 700
+const SKIM_SPEED = CALM_SPEED // rase-mottes rapide, alerte quand le sol est à moins de skimLead s
 
 /**
  * Réglages des alertes, tolérants à la prise de risque (ancien profil « Ace pilot », seul gardé depuis le
@@ -106,6 +139,12 @@ function trackBraking(): void {
 // Dans l'atmosphère : la densité n'est pas nulle dans l'espace (0,01 relevé le 2026-11-25), d'où un vrai seuil
 const inAtmosphere = () => num(`${FLI}atmospheric_density`) >= 0.05
 
+// Vitesse d'approche du sol retenue au dernier calcul (radar valide : min(descente, rapprochement))
+let approach = 0
+
+/** Vol bas et lent dans l'atmosphère, sans plongée (rase-mottes, minage) : pas d'alerte de sol ni de collision. */
+export const calmFlight = (): boolean => inAtmosphere() && num(`${FLI}speed`) < CALM_SPEED && approach < DIVE_SINK
+
 function track(): void {
   trackBraking()
   if (!inAtmosphere()) groundAlt = null
@@ -117,6 +156,8 @@ function track(): void {
     closing = 0
     return
   }
+  // sol qui (ré)apparaît au radar : on part de la descente (sol supposé plat), le lissage corrige ensuite
+  if (!prevH) closing = sinkRate()
   const dt = prevH ? (t - prevH.t) / 1000 : 0
   if (prevH && dt > 0.05 && dt < 1) closing = closing * 0.7 + ((prevH.h - h) / dt) * 0.3
   if (!prevH || dt > 0.05) prevH = { h, t }
@@ -130,28 +171,46 @@ export type CrashLevel = 'crash' | 'sink' | null
  */
 function crashLevel(): () => CrashLevel {
   let level: CrashLevel = null
+  let pending: { level: CrashLevel; since: number } | null = null // alerte en attente de confirmation
   return () => {
-    track()
-    const sink = sinkRate()
-    if (gearDown() || bool(`${VEH}flight.state.is_landed`) || !has(`${FLI}vertical_speed_indicator`)) return (level = null)
-    const minSink = level ? MIN_SINK / 2 : MIN_SINK
-    const k = level ? 1.25 : 1 // hystérésis : il faut 25 % de marge pour que l'alerte retombe
-    const stop = stopDistance(sink)
-    const need = stop * k
-    const h = radarHeight()
-    let next: CrashLevel = null
-    if (sink > minSink) {
-      // radar valide : orange dès que la distance d'arrêt atteint WARN_FACTOR × la hauteur, rouge à 1 ×
-      if (h !== null) next = stop * (level === 'crash' ? 1.25 : 1) > h ? 'crash' : need * WARN_FACTOR > h ? 'sink' : null
-      else if (inAtmosphere() && (groundAlt !== null || P.blindSink)) {
-        const ground = groundAlt !== null ? groundAlt + P.terrainMargin : P.terrainMax
-        const room = Math.max(num(`${FLI}altitude`) - ground, RADAR_RANGE)
-        next = need > room ? 'sink' : null
-      }
+    const raw = rawLevel()
+    // passage à l'orange : seulement s'il tient SUSTAIN_MS ; rouge et retombée immédiats
+    const rank = (l: CrashLevel) => (l === 'crash' ? 2 : l === 'sink' ? 1 : 0)
+    if (rank(raw) <= rank(level) || raw === 'crash') {
+      pending = null
+      return (level = raw)
     }
-    // une fois rouge, on ne redescend pas en orange pendant la même chute (le radar peut décrocher un instant)
-    level = level === 'crash' && next === 'sink' ? 'crash' : next
+    const t = performance.now()
+    if (!pending || pending.level !== raw) pending = { level: raw, since: t }
+    if (t - pending.since >= SUSTAIN_MS) {
+      pending = null
+      level = raw
+    }
     return level
+  }
+
+  // niveau brut, avant confirmation (hystérésis comprise, d'après le niveau affiché)
+  function rawLevel(): CrashLevel {
+    track()
+    // radar valide : il faut descendre ET se rapprocher du sol (voir en tête de fichier)
+    const h = radarHeight()
+    const sink = h !== null ? Math.min(sinkRate(), closing) : sinkRate()
+    approach = sink
+    if (gearDown() || bool(`${VEH}flight.state.is_landed`) || !has(`${FLI}vertical_speed_indicator`)) return null
+    const minSink = level ? MIN_SINK / 2 : MIN_SINK
+    if (sink <= minSink) return null
+    // hauteur : radar ; hors de portée, estimée d'après le sol vu au dernier passage (sinon : pas d'alerte)
+    let height = h
+    if (height === null && inAtmosphere() && (groundAlt !== null || P.blindSink)) {
+      const ground = groundAlt !== null ? groundAlt + P.terrainMargin : P.terrainMax
+      height = Math.max(num(`${FLI}altitude`) - ground, RADAR_RANGE)
+    }
+    if (height === null) return null
+    const k = level ? 1.25 : 1 // hystérésis : il faut 25 % de marge pour que l'alerte retombe
+    const warn = warnHeight(sink)
+    const next: CrashLevel = height < (warn / 2) * (level === 'crash' ? 1.25 : 1) ? 'crash' : height < warn * k ? 'sink' : null
+    // une fois rouge, on ne redescend pas en orange pendant la même chute (le radar peut décrocher un instant)
+    return level === 'crash' && next === 'sink' ? 'crash' : next
   }
 }
 // computed : évalué une seule fois par changement de télémétrie (l'hystérésis dépend de l'appel précédent)
@@ -159,13 +218,13 @@ export const crash = computed(crashLevel())
 
 /**
  * Rase-mottes : vitesse de descente faible (sous le seuil de l'alerte crash) mais vaisseau rapide (> 100 m/s) :
- * « Pull up » (orange) quand le sol sera atteint dans moins de skimLead s au rythme de rapprochement actuel
- * (descente, ou relief qui monte). Radar valide uniquement.
+ * « Pull up » (orange) quand le sol sera atteint dans moins de skimLead s au rythme de rapprochement réel
+ * (hauteur radar qui baisse : descente, ou relief qui monte). Pas la vitesse verticale seule : suivre une pente
+ * qui descend n'est pas un danger. Radar valide uniquement.
  */
 export const skim = computed(() => {
   if (crash.value) return false // l'alerte crash est déjà là (et met à jour le rapprochement)
   const h = radarHeight()
-  if (h === null || gearDown() || bool(`${VEH}flight.state.is_landed`) || num(`${FLI}speed`) < SKIM_SPEED) return false
-  const c = Math.max(sinkRate(), closing)
-  return c > 3 && h / c < P.skimLead
+  if (h === null || gearDown() || bool(`${VEH}flight.state.is_landed`) || calmFlight() || num(`${FLI}speed`) < SKIM_SPEED) return false
+  return closing > 3 && h / closing < P.skimLead
 })
