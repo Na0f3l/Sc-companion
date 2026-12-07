@@ -8,7 +8,7 @@
 import { backdropClick } from '@/backdrop'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import data from '@/data/mining.json'
-import { MAX_ROCKS_LIMIT, byName, rocksFor, type Signature, byRarity, clampMax, clipboardText, identify, multiples, parseSignature, type Mineral, type Rarity } from '@/mining'
+import { MAX_ROCKS_LIMIT, byName, likelyMax, shownFor, type Signature, byRarity, clampMax, clipboardText, identify, multiples, parseSignature, type Mineral, type Rarity } from '@/mining'
 import { materialOf } from '@/craft'
 import { settings } from '@/settings'
 import { pageZoom } from '@/viewport'
@@ -291,8 +291,8 @@ const matches = computed(() => (rs.value ? identify(rs.value, ALL, m.max) : []))
       <p v-if="!targets.length" class="none">No target. Open the full finder to pick minerals.</p>
       <div v-for="t in targets" :key="t.name" class="mrow" :class="cls(t)">
         <b>{{ t.name }}</b>
-        <ol :style="miniCols(rocksFor(t, m.max))">
-          <li v-for="(v, i) in multiples(t.rs, rocksFor(t, m.max))" :key="i"><i>{{ i + 1 }}×</i>{{ v }}</li>
+        <ol :style="miniCols(shownFor(t, m.max))">
+          <li v-for="(v, i) in multiples(t.rs, shownFor(t, m.max))" :key="i" :class="{ unlikely: i >= likelyMax(t) }"><i>{{ i + 1 }}×</i>{{ v }}</li>
         </ol>
       </div>
     </template>
@@ -398,8 +398,8 @@ const matches = computed(() => (rs.value ? identify(rs.value, ALL, m.max) : []))
               <button v-if="t.rarity" type="button" class="sell" :title="`Where to sell ${t.name}`" @click="showMarket(t.name)">Market ›</button>
               <button type="button" class="rm" :aria-label="`Remove ${t.name}`" title="Remove" @click="toggle(t.name)">✕</button>
             </header>
-            <ol class="cells" :style="cols(rocksFor(t, m.max))">
-              <li v-for="(v, i) in multiples(t.rs, rocksFor(t, m.max))" :key="i">
+            <ol class="cells" :style="cols(shownFor(t, m.max))">
+              <li v-for="(v, i) in multiples(t.rs, shownFor(t, m.max))" :key="i" :class="{ unlikely: i >= likelyMax(t) }" :title="i >= likelyMax(t) ? 'Larger than the known cluster size for this ore' : undefined">
                 <small>×{{ i + 1 }}</small><span>{{ v }}</span>
               </li>
             </ol>
@@ -630,6 +630,10 @@ a:focus-visible {
     font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
+
+    &.unlikely {
+      opacity: 0.4;
+    }
   }
 
   i {
@@ -1269,6 +1273,12 @@ p {
 
     &:first-child {
       border-color: color-mix(in srgb, var(--r) 55%, transparent);
+    }
+
+    // au-delà de la taille d'amas connue pour la rareté : affiché à la demande, mais peu probable
+    &.unlikely {
+      border-style: dashed;
+      opacity: 0.4;
     }
   }
 

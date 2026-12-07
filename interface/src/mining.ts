@@ -23,7 +23,7 @@ export interface Mineral extends Signature {
 /** Bornes du nombre de rochers affichés / cherchés (réglage « max »). */
 export const MAX_ROCKS_MIN = 1
 export const MAX_ROCKS_LIMIT = 30
-export const MAX_ROCKS_DEFAULT = 8
+export const MAX_ROCKS_DEFAULT = 6 // = CLUSTER_MAX.common : plus grand amas possible en minage vaisseau
 
 export const clampMax = (n: number): number =>
   Number.isFinite(n) ? Math.min(MAX_ROCKS_LIMIT, Math.max(MAX_ROCKS_MIN, Math.round(n))) : MAX_ROCKS_DEFAULT
@@ -41,6 +41,16 @@ export const CLUSTER_MAX: Record<Rarity, number> = { legendary: 2, epic: 3, rare
  */
 export const rocksFor = (s: Signature & { rarity?: Rarity }, max: number = MAX_ROCKS_DEFAULT): number =>
   s.maxRocks ?? Math.min(clampMax(max), s.rarity ? CLUSTER_MAX[s.rarity] : MAX_ROCKS_LIMIT)
+
+/**
+ * Nombre de valeurs AFFICHÉES (cases, encart, copie) : le réglage « max » décide, sauf taille d'amas propre connue.
+ * Les cases au-delà de CLUSTER_MAX restent visibles mais atténuées (likelyMax) ; la recherche inverse, elle,
+ * garde le plafond de rareté (rocksFor) pour éviter les fausses correspondances.
+ */
+export const shownFor = (s: Signature, max: number = MAX_ROCKS_DEFAULT): number => s.maxRocks ?? clampMax(max)
+
+/** Plus grand amas réaliste (rareté connue), sinon pas de limite : au-delà, la case est atténuée. */
+export const likelyMax = (s: Signature & { rarity?: Rarity }): number => (s.rarity ? CLUSTER_MAX[s.rarity] : Infinity)
 
 /** Signatures de 1 à max rochers : clusterRS = baseRS × rockCount. */
 export function multiples(base: number, max: number = MAX_ROCKS_DEFAULT): number[] {
@@ -83,7 +93,7 @@ export function parseSignature(input: string): number | null {
 }
 
 /** Une ligne à coller dans Discord ou le chat du jeu : « Iron RS: 4270, 8540, 12810, 17080 ». */
-export const clipboardLine = (s: Signature & { rarity?: Rarity }, max: number = MAX_ROCKS_DEFAULT): string => `${s.name} RS: ${multiples(s.rs, rocksFor(s, max)).join(', ')}`
+export const clipboardLine = (s: Signature & { rarity?: Rarity }, max: number = MAX_ROCKS_DEFAULT): string => `${s.name} RS: ${multiples(s.rs, shownFor(s, max)).join(', ')}`
 
 export const clipboardText = (list: readonly (Signature & { rarity?: Rarity })[], max: number = MAX_ROCKS_DEFAULT): string =>
   list.map((s) => clipboardLine(s, max)).join('\n')

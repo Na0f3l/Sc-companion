@@ -1,7 +1,7 @@
 // Tests du Mining Signature Finder : `npm test` dans interface/ (Node exécute le TypeScript directement).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CLUSTER_MAX, RARITIES, byRarity, clampMax, rocksFor, clipboardLine, clipboardText, identify, multiples, parseSignature, type Mineral, type Signature } from '../mining.ts'
+import { CLUSTER_MAX, RARITIES, byRarity, clampMax, likelyMax, rocksFor, shownFor, clipboardLine, clipboardText, identify, multiples, parseSignature, type Mineral, type Signature } from '../mining.ts'
 import data from '../data/mining.json' with { type: 'json' }
 
 const ship = data.ship as Mineral[]
@@ -45,7 +45,7 @@ test('multiples: configurable maximum, clamped', () => {
   assert.deepEqual(multiples(4270, 3), [4270, 8540, 12810])
   assert.equal(multiples(4270, 0).length, 1)
   assert.equal(multiples(4270, 1000).length, 30)
-  assert.equal(multiples(4270, Number.NaN).length, 8)
+  assert.equal(multiples(4270, Number.NaN).length, 6)
   assert.equal(clampMax(4.6), 5)
 })
 
@@ -87,6 +87,15 @@ test('rocksFor: setting capped by rarity', () => {
   assert.equal(rocksFor(iron, 8), 6)
   assert.equal(rocksFor(iron, 3), 3)
   assert.equal(rocksFor({ name: 'Deposit', rs: 3000 }, 8), 8)
+})
+
+test('shownFor: the setting decides what is shown, beyond the rarity cap', () => {
+  assert.equal(shownFor(iron, 10), 10)
+  assert.equal(shownFor(iron, 3), 3)
+  assert.equal(shownFor({ name: 'Deposit', rs: 3000, maxRocks: 25 }, 8), 25)
+  assert.equal(likelyMax(iron), CLUSTER_MAX[iron.rarity])
+  assert.equal(likelyMax({ name: 'Deposit', rs: 3000 }), Infinity)
+  assert.equal(clipboardLine(iron, 8).split(', ').length, 8)
 })
 
 test('identify: no exact match', () => {

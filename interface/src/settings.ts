@@ -66,7 +66,7 @@ export interface MiningSettings {
   section: 'craft' | 'prospect' | 'market' // onglet ouvert
   compactView: 'craft' | 'rs' | 'route' // contenu de l'encart compact : liste de craft, signatures ou route de revente
 }
-const MINING_DEFAULTS: MiningSettings = { targets: [], presets: [], max: 8, compact: false, sort: 'rarity', section: 'prospect', compactView: 'rs' }
+const MINING_DEFAULTS: MiningSettings = { targets: [], presets: [], max: 6, compact: false, sort: 'rarity', section: 'prospect', compactView: 'rs' }
 
 /** Market : minerai consulté, forme, filtres, quantité, route de revente. */
 export type OreForm = 'refined' | 'raw'
