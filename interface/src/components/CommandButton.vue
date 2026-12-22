@@ -233,6 +233,11 @@ onBeforeUnmount(cancel)
     .icon {
       width: 20px;
     }
+
+    // 7 essentiels en portrait : « Decoupled » tient encore
+    @media (max-width: 480px) {
+      font-size: 9px;
+    }
   }
 
   // segment d'un sélecteur : à plat dans la barre, seul l'actif ressort

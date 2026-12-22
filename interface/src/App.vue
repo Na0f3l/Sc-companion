@@ -496,6 +496,8 @@ const TABS = [
 }
 
 .sub {
+  flex-wrap: wrap; // rubriques ajoutées par l'utilisateur
+  justify-content: flex-end;
   margin-left: auto;
 }
 

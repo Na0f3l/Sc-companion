@@ -17,7 +17,7 @@
 //       /uex/…       → prix de revente UEX Corp : instantané local, sa version, sa mise à jour (uex.ts)
 //       /craft/…     → blueprints de fabrication (Star Citizen Wiki) : instantané local, sa version, sa mise à jour (blueprints.ts)
 // WS    /ws          → { type: 'snapshot', data } à la connexion, puis { type: 'patch', set, del } à 5 Hz max
-//                    ← { type: 'config', leakRate?, leakDuration?, passphrase? } : réglages communs (config.ts), renvoyés en
+//                    ← { type: 'config', leakRate?, leakDuration?, passphrase?, layout? } : réglages communs (config.ts), renvoyés en
 //                      cfg.* (passphrase : seulement cfg.passphrase_manual, jamais la valeur)
 //                    ← { type: 'gameDir', action: 'browse' | 'auto' } : dossier du jeu (fenêtre de choix sur le PC,
 //                      ou retour à la détection automatique), renvoyé en cfg.game_dir*

@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Flat } from './flat.ts'
+import { validLayout } from './layout.ts'
 import { DATA_DIR, gameDirInfo, looksLikeGameDir, normalizeGameDir, setManualGameDir } from './paths.ts'
 import { picking } from './picker.ts'
 
@@ -15,9 +16,10 @@ export interface Config {
   gameDir: string // dossier du jeu choisi dans le menu ; '' = détection automatique (paths.ts)
   commands: boolean // panneau Command : autorise l'envoi de commandes au jeu (actions.ts)
   passphrase: string // passphrase de télémétrie collée dans le menu ; '' = celle du profil du jeu (passphrase.ts)
+  layout: string // rangement du panneau Command (layout.ts)
 }
 
-export const DEFAULTS: Config = { leakRate: 100, leakDuration: 45, gameDir: '', commands: false, passphrase: '' }
+export const DEFAULTS: Config = { leakRate: 100, leakDuration: 45, gameDir: '', commands: false, passphrase: '', layout: '' }
 // passphrase de télémétrie, règle du jeu : 128 caractères ASCII imprimables au plus, sans espace aux bouts
 export const PASSPHRASE_RE = /^[\x21-\x7e]([\x20-\x7e]{0,126}[\x21-\x7e])?$/
 // bornes acceptées (un écran ne peut pas envoyer n'importe quoi)
@@ -36,6 +38,7 @@ function load(): Config {
     if (typeof saved.gameDir === 'string') out.gameDir = saved.gameDir
     out.commands = saved.commands === true
     if (typeof saved.passphrase === 'string' && PASSPHRASE_RE.test(saved.passphrase)) out.passphrase = saved.passphrase
+    if (validLayout(saved.layout)) out.layout = saved.layout
   } catch {
     /* pas encore de réglages */
   }
@@ -81,6 +84,10 @@ export function updateConfig(patch: Record<string, unknown>): void {
     changed = true
     console.log(pass ? 'Telemetry passphrase set from the menu' : 'Telemetry passphrase: from the game profile')
   }
+  if (validLayout(patch.layout) && patch.layout !== config.layout) {
+    config.layout = patch.layout
+    changed = true
+  }
   if (changed) save()
 }
 
@@ -111,6 +118,7 @@ export function configFlat(): Flat {
     'cfg.leak_rate': config.leakRate,
     'cfg.leak_duration': config.leakDuration,
     'cfg.commands': config.commands,
+    'cfg.layout': config.layout, // une seule chaîne : envoyée aux écrans seulement quand elle change
     'cfg.game_dir': dir,
     'cfg.game_dir_src': src,
     'cfg.game_dir_ok': checked.ok,

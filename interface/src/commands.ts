@@ -1,11 +1,12 @@
 // Panneau Command : catalogue des boutons, envoi des commandes et réponse du jeu.
 // Trajet : bouton → WebSocket → service (service/src/actions.ts, qui vérifie) → TriggerGameAction du jeu.
 // Chargé seulement à la première ouverture de Command (avec CommandView).
-import { reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { emoteIcon, type IconName } from './cmdIcons'
+import { fromLegacy, type Layout, parseLayout, type Rubric } from './layout'
 import { settings } from './settings'
 import { dataUrl, shipKey, shipsStamp } from './ships'
-import { ACT, annunciator, bool, has, onReply, operatorMode, sendRaw, str, VEH, WPN, type OperatorMode } from './telemetry'
+import { ACT, annunciator, bool, demo, has, onReply, operatorMode, sendRaw, str, tm, VEH, WPN, type OperatorMode } from './telemetry'
 
 export type Job = 'mining' | 'salvage' | 'refuel'
 export interface Cmd {
@@ -19,7 +20,7 @@ export interface Cmd {
   guardOn?: boolean // appui maintenu seulement pour éteindre
   icon?: IconName
   on?: () => State // état lu dans la télémétrie
-  mode?: OperatorMode // touche de la barre : ouvre la page de ce mode
+  mode?: OperatorMode // touche de la barre : ouvre la rubrique de ce mode
   job?: Job // seulement dans un vaisseau de ce métier
   tracked?: boolean // état non envoyé par le jeu : dernier état commandé, retenu par le service (cmd.<action>)
 }
@@ -70,9 +71,6 @@ const master = (nav: boolean) => (): State => {
   if (m) return is(m.endsWith(nav ? '_NAVIGATION' : '_SCM'))
   return bool(`${VEH}power.powerplants`) ? is((annunciator('qdrv') !== 'off') === nav) : 'off'
 }
-/** fav, puis fav2, fav3… : les favoris au-delà de 14 ont leur propre écran. */
-export type PageKey = 'fav' | `fav${number}` | 'foot' | 'ship' | 'travel' | 'flight' | 'weapons' | 'turrets' | 'scan' | 'mining' | 'salvage' | 'emotes'
-export const isFav = (k: PageKey): boolean => k.startsWith('fav')
 
 const quantum = (): State => {
   const q = str(`${VEH}quantum_travel.state`)
@@ -80,13 +78,13 @@ const quantum = (): State => {
 }
 
 // guard « danger » : même liste que DANGER dans service/src/actions.ts (qui exige la confirmation)
-// seated : page utile aux commandes ; sinon à pied. On n'affiche que celles de la situation du moment (pages()).
+/** Rubrique par défaut. seated : aux commandes / à pied / les deux (absent). */
 export interface Page {
-  key: PageKey
+  key: string
   label: string
   icon: IconName // remplace le libellé sur téléphone
-  seated?: boolean // absent : toujours proposée
-  job?: Job // seulement dans un vaisseau de ce métier
+  seated?: boolean
+  modes?: OperatorMode[] // modes qui l'ouvrent ; seulement Mining / Salvage : proposée dans les vaisseaux de ce métier
   cmds: Cmd[]
 }
 // Barre toujours visible aux commandes, sur toutes les pages : SCM / NAV et modes du poste
@@ -112,7 +110,7 @@ export const BAR: Section[] = [
   },
 ]
 // Touches utiles à tout moment du vol, quel que soit le mode : petite rangée fixe sous chaque page, aux commandes.
-// Elles ne sont donc sur aucune page. Le reste est propre à un moment : dans la page de son mode, la plus utile d'abord.
+// Le reste est propre à un moment : dans la page de son mode, la plus utile d'abord.
 export const BASE: Cmd[] = [
   { a: 'v_ifcs_vector_decoupling_toggle', icon: 'decouple', label: 'Decoupled', on: () => is(seated() && !bool(`${VEH}flight.settings.ifcs_coupled.active`)) },
   { a: 'v_ifcs_toggle_gforce_safety', icon: 'gsafe', label: 'G-safe', on: ifcs('ifcs_g_safe') },
@@ -121,9 +119,10 @@ export const BASE: Cmd[] = [
   { a: 'v_lights', label: 'Lights', icon: 'lights', on: flag('lights_enabled') },
   { a: 'v_atc_request', label: 'Call ATC', icon: 'atc' },
 ]
+// Rangement par défaut, et catalogue des touches ; l'utilisateur le modifie dans Edit (layout.ts).
 // Un écran par thème, 14 touches au plus : 2 lignes de 7 sur un téléphone en paysage (grid.ts). Emotes à part : elle défile.
 export const PAGES: Page[] = [
-  { key: 'fav', label: 'Favorites', icon: 'star', cmds: [] }, // remplie avec les touches étoilées
+  { key: 'fav', label: 'Favorites', icon: 'star', cmds: [] }, // vide au départ, à pied comme aux commandes
   {
     key: 'foot',
     label: 'On foot',
@@ -159,6 +158,7 @@ export const PAGES: Page[] = [
     label: 'Travel',
     icon: 'map',
     seated: true,
+    modes: ['quantum'],
     cmds: [
       { a: 'v_toggle_qdrive_engagement', label: 'Engage QT', icon: 'quantum', on: quantum },
       { a: 'v_starmap', label: 'Starmap', icon: 'map' },
@@ -172,6 +172,7 @@ export const PAGES: Page[] = [
     label: 'Flight',
     icon: 'wings',
     seated: true,
+    modes: ['flight'],
     cmds: [
       { a: 'v_ifcs_proximity_assist_toggle', icon: 'prox', label: 'Proximity', on: ifcs('ifcs_proximity_assist') },
       { a: 'v_ifcs_gravity_compensation_toggle', icon: 'gravity', label: 'Gravity comp.', on: ifcs('ifcs_gravity_compensation') },
@@ -188,6 +189,7 @@ export const PAGES: Page[] = [
     label: 'Weapons',
     icon: 'guns',
     seated: true,
+    modes: ['combat'],
     cmds: [
       { a: 'v_ifcs_toggle_esp', icon: 'esp', label: 'ESP', on: ifcs('ifcs_esp') },
       { a: 'v_weapon_gimbals_state_toggle', icon: 'gimbal', label: 'Gimbal lock', on: wpn('gimbals_locked') },
@@ -211,6 +213,7 @@ export const PAGES: Page[] = [
     label: 'Scan',
     icon: 'scan',
     seated: true,
+    modes: ['scanning'],
     cmds: [
       { a: 'v_invoke_ping', icon: 'ping', label: 'Ping', hold: 100 },
       { a: 'v_scanning_trigger_scan', icon: 'scan', label: 'Scan', hold: 2000 },
@@ -223,7 +226,7 @@ export const PAGES: Page[] = [
     label: 'Mining',
     icon: 'mine',
     seated: true,
-    job: 'mining',
+    modes: ['mining'],
     cmds: [
       { a: 'v_toggle_mining_laser_type', icon: 'laser', label: 'Laser type' },
       { a: 'v_mining_use_consumable1', icon: 'canister', label: 'Consumable 1' },
@@ -238,7 +241,7 @@ export const PAGES: Page[] = [
     label: 'Salvage',
     icon: 'salvage',
     seated: true,
-    job: 'salvage',
+    modes: ['salvage'],
     cmds: [
       { a: 'v_salvage_focus_all_heads', icon: 'headAll', label: 'All heads' },
       { a: 'v_salvage_focus_left', icon: 'headLeft', label: 'Left head' },
@@ -253,7 +256,6 @@ export const PAGES: Page[] = [
       { a: 'v_salvage_reset_gimbal', icon: 'reset', label: 'Reset gimbal' },
     ],
   },
-  { key: 'emotes', label: 'Emotes', icon: 'e_smile', seated: false, cmds: [] }, // remplie avec la liste du jeu
 ]
 
 // ---- Actions acceptées par le jeu --------------------------------------------------
@@ -263,45 +265,55 @@ export const askActions = (): boolean => sendRaw({ type: 'actions' })
 export const setCommands = (on: boolean): boolean => sendRaw({ type: 'commands', on })
 
 /** Emotes du jeu (emote_wave → Wave) : prises dans sa liste, donc à jour si CIG en ajoute. */
-function emotes(): Cmd[] {
-  return Object.keys(available.value ?? {})
+const emote = (a: string): Cmd => ({ a, icon: emoteIcon(a), label: a === 'emote_atease' ? 'At ease' : a.charAt(6).toUpperCase() + a.slice(7).replace(/_/g, ' ') })
+const emotes = (): Cmd[] =>
+  Object.keys(available.value ?? {})
     .filter((a) => a.startsWith('emote_'))
-    .map((a) => ({ a, icon: emoteIcon(a), label: a === 'emote_atease' ? 'At ease' : a.charAt(6).toUpperCase() + a.slice(7).replace(/_/g, ' ') }))
-}
-const cmdsOf = (p: Page): Cmd[] => (p.key === 'emotes' ? emotes() : fits(p.job) ? p.cmds : [])
+    .map(emote)
 
-/** Page ouverte par défaut dans chaque mode  ; le ravitaillement n'a pas de touches à lui. */
-export const MODE_PAGE: Partial<Record<OperatorMode, PageKey>> = {
-  flight: 'flight',
-  combat: 'weapons',
-  missile: 'weapons',
-  mining: 'mining',
-  salvage: 'salvage',
-  scanning: 'scan',
-  quantum: 'travel',
-  refuel: 'ship',
-}
-const shown = (cmds: Cmd[], all: boolean): Cmd[] => cmds.filter((c) => fits(c.job) && (all || !settings.command.hidden.includes(c.a)))
-export const barOf = (all = false): Section[] => BAR.map((s) => ({ ...s, cmds: shown(s.cmds, all) })).filter((s) => s.cmds.length)
-export const baseOf = (all = false): Cmd[] => shown(BASE, all)
+// ---- Rangement ---------------------------------------------------------------------
+const CATALOG = new Map([...BASE, ...PAGES.flatMap((p) => p.cmds)].map((c) => [c.a, c]))
+/** Toutes les touches, par thème d'origine (choix des touches dans Edit). */
+export const catalog = (): Section[] =>
+  [{ title: 'Essentials', cmds: BASE }, ...PAGES.map((p) => ({ title: p.label, cmds: p.cmds })), { title: 'Emotes', cmds: emotes() }].filter((s) => s.cmds.length)
+// une action retirée de l'appli reste dans le rangement, sans touche
+const cmdsOf = (keys: string[]): Cmd[] => keys.map((a) => CATALOG.get(a) ?? (a.startsWith('emote_') ? emote(a) : undefined)).filter((c) => c !== undefined)
 
-const FAV_MAX = 14 // touches par écran de favoris
-/** Toutes les favorites, celles de la situation du moment d'abord. */
-function favorites(): Cmd[] {
-  const here = (p: Page): number => (p.seated === seated() ? 0 : 1)
-  const all = [...PAGES].sort((a, b) => here(a) - here(b)).flatMap((p) => (p.key === 'ship' ? [...BASE, ...cmdsOf(p)] : cmdsOf(p)))
-  // une action peut être sur deux pages (Starmap) : une seule touche ici
-  return [...new Map(all.filter((c) => settings.command.fav.includes(c.a)).map((c) => [c.a, c])).values()]
+export const defaultLayout = (): Layout => ({
+  base: BASE.map((c) => c.a),
+  off: [],
+  pages: PAGES.map((p) => ({ id: p.key, label: p.label, icon: p.icon, ...(p.seated === undefined ? {} : { seated: p.seated }), modes: [...(p.modes ?? [])], keys: p.cmds.map((c) => c.a) })),
+})
+const saved = computed<Layout>(() => {
+  const raw = str('cfg.layout')
+  return raw === 'default' ? defaultLayout() : (parseLayout(raw) ?? fromLegacy(defaultLayout(), settings.command.fav, settings.command.hidden))
+})
+/** Rangement en cours de modification (Edit) ; rien n'est enregistré avant Save. null = pas en édition. */
+export const draft = ref<Layout | null>(null)
+export const layout = computed<Layout>(() => draft.value ?? saved.value)
+/** Service d'avant cette fonction (exe pas relancé) : le rangement ne pourrait pas être gardé. */
+export const canEdit = (): boolean => demo.value || has('cfg.layout')
+export const startEdit = (): void => void (draft.value = JSON.parse(JSON.stringify(saved.value)) as Layout)
+/** Enregistre sur le PC, pour tous les écrans. En démo, seul l'affichage change. */
+export function saveEdit(): void {
+  const json = JSON.stringify(draft.value)
+  const raw = json === JSON.stringify(defaultLayout()) ? 'default' : json
+  if (!demo.value && !sendRaw({ type: 'config', layout: raw })) return tell(false, 'Not saved: PC not reachable')
+  tm['cfg.layout'] = raw
+  draft.value = null
+  tell(true, demo.value ? 'Layout applied to this preview' : 'Layout saved for all your screens')
 }
 
-/** Touches d'une page. En édition (all) : aussi les masquées. Jamais celles d'un autre métier que celui du vaisseau. */
-export function keysOf(key: PageKey, all = false): Cmd[] {
-  if (isFav(key)) {
-    const n = Number(key.slice(3) || 1)
-    return favorites().slice((n - 1) * FAV_MAX, n * FAV_MAX)
-  }
-  return shown(cmdsOf(PAGES.find((p) => p.key === key)!), all)
-}
+export const EMOTES = 'emotes' // rubrique à part : la liste vient du jeu
+const EMOTES_PAGE: Rubric = { id: EMOTES, label: 'Emotes', icon: 'e_smile', seated: false, modes: [], keys: [] }
+const on = (a: string, all: boolean): boolean => all || !layout.value.off.includes(a)
+export const barOf = (all = false): Section[] => BAR.map((s) => ({ ...s, cmds: s.cmds.filter((c) => (all || fits(c.job)) && on(c.a, all)) })).filter((s) => s.cmds.length)
+export const baseOf = (): Cmd[] => cmdsOf(layout.value.base)
+/** Touches d'une rubrique. En édition (all) : aussi les emotes masquées. */
+export const keysOf = (id: string, all = false): Cmd[] =>
+  id === EMOTES ? emotes().filter((c) => on(c.a, all)) : cmdsOf(layout.value.pages.find((p) => p.id === id)?.keys ?? [])
+/** Rubrique ouverte par un mode ; les missiles sont un sous-mode du tir. */
+export const pageOfMode = (m: OperatorMode): string | undefined => layout.value.pages.find((p) => p.modes.includes(m === 'missile' ? 'combat' : m))?.id
 
 // ---- Envoi et réponse --------------------------------------------------------------
 export type Fx = 'wait' | 'ok' | 'fail'
@@ -326,7 +338,7 @@ let seq = 0
 
 // ligne d'état, effacée au bout de 4 s
 let lastTimer: ReturnType<typeof setTimeout> | undefined
-function tell(ok: boolean, text: string): void {
+export function tell(ok: boolean, text: string): void {
   last.value = { ok, text }
   clearTimeout(lastTimer)
   lastTimer = setTimeout(() => (last.value = null), 4000)
@@ -363,12 +375,16 @@ onReply((msg) => {
 
 // ---- Contexte ----------------------------------------------------------------------
 export const seated = (): boolean => str(`${ACT}state.locomotion`).endsWith('SEATED') && str(`${VEH}class_name`) !== ''
-/** Pages utiles dans la situation du moment. Seules celles d'un métier que le vaisseau ne fait pas sont cachées. */
-export function pages(): Page[] {
-  const [fav, ...rest] = PAGES
-  const more = Array.from({ length: Math.max(0, Math.ceil(favorites().length / FAV_MAX) - 1) }, (_, i): Page => ({ ...fav!, key: `fav${i + 2}`, label: `Favorites ${i + 2}` }))
-  return [fav!, ...more, ...rest.filter((p) => p.seated === seated() && fits(p.job))]
-}
+const JOBS = ['mining', 'salvage']
+/** Rubrique d'un métier : ouverte seulement par le minage ou le salvage. */
+export const jobOnly = (p: Rubric): boolean => p.modes.length > 0 && p.modes.every((m) => JOBS.includes(m))
+/** Rubriques utiles dans la situation du moment, sans les vides ; toutes en édition. */
+export const pages = (all = false): Rubric[] =>
+  [...layout.value.pages, EMOTES_PAGE].filter(
+    (p) => all || ((p.seated === undefined || p.seated === seated()) && (p.id === EMOTES || p.keys.length > 0) && (!jobOnly(p) || p.modes.some((m) => fits(m as Job)))),
+  )
+/** Rubrique d'accueil : la première propre à la situation (pas celles communes à pied / aux commandes). */
+export const homePage = (): string => (pages().find((p) => p.seated === seated()) ?? pages()[0])?.id ?? ''
 export const stateOf = (cmd: Cmd): State => (cmd.tracked ? is(has(`cmd.${cmd.a}`)) : cmd.on?.())
 /** Voyant décalé (bascule faite au clavier) : le corriger, sans rien envoyer au jeu. */
 export function correct(cmd: Cmd): void {

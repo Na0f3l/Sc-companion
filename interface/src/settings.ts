@@ -45,7 +45,7 @@ interface Settings {
   migrations: string[] // changements de valeur par défaut déjà appliqués à ces réglages (voir load)
 }
 
-/** Panneau Command : actions du jeu mises en favori, et masquées de leur page (par appareil). */
+/** Panneau Command, par appareil. fav et hidden : anciens réglages, lus seulement tant qu'aucun rangement n'est enregistré (layout.ts). */
 export interface CommandSettings {
   fav: string[]
   hidden: string[]

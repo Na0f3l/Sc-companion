@@ -2,14 +2,18 @@
 // Panneau Command : boutons tactiles qui commandent le jeu (commands.ts), pensé d'abord pour le téléphone.
 // Seules les pages utiles sont proposées : à pied (personnage, emotes) ou aux commandes (vaisseau, assistances, métier).
 // Téléphone : ni en-tête ni onglets Monitor / Command (App.vue), juste un retour et les pages en pictos ; pas de cadres.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { type Cmd, MODE_PAGE, PAGES, type PageKey, pages, askActions, available, barOf, baseOf, enabled, isFav, keysOf, last, seated, setCommands } from '@/commands'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { askActions, available, barOf, baseOf, canEdit, type Cmd, draft, EMOTES, enabled, homePage, keysOf, last, layout, pageOfMode, pages, saveEdit, seated, setCommands, startEdit, tell } from '@/commands'
+import { ICONS, type IconName } from '@/cmdIcons'
+import { BASE_MAX, BASE_ZONE, isFull, PAGE_MAX, PAGES_MAX, place, remove, type Zone, zoneKeys } from '@/layout'
 import { settings } from '@/settings'
 import { demo, has, link, operatorMode, str, tm } from '@/telemetry'
 import { GAP, gridFor, KEY_MAX } from '@/grid'
 import { canFullscreen, fullscreen, toggleFullscreen } from '@/wakelock'
 import CmdIcon from '@/components/CmdIcon.vue'
 import CommandKey from '@/components/CommandKey.vue'
+
+const CommandEdit = defineAsyncComponent(() => import('@/components/CommandEdit.vue')) // seulement en édition
 
 const onPc = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 
@@ -36,22 +40,64 @@ const GATE_TEXT: Record<Exclude<Gate, null | 'off'>, string> = {
 watch(gate, (g) => (g === null ? askActions() : (available.value = null)), { immediate: true })
 const off = (a: string): boolean => gate.value !== null || !available.value || !(a in available.value)
 
-const page = ref<PageKey>(seated() ? 'ship' : 'foot')
-watch(seated, (s) => !isFav(page.value) && (page.value = s ? 'ship' : 'foot')) // Favorites : on y reste
-// Changement de mode (écran, clavier ou joystick) : la page de ce mode s'ouvre, les autres restent à un glissement.
-// Pas en s'asseyant (Ship : allumage, train…) ni depuis Favorites, sauf si le mode est choisi ici, dans la barre.
+const page = ref(homePage())
+const shared = (): boolean => layout.value.pages.some((p) => p.id === page.value && p.seated === undefined) // rubrique commune : on y reste
+watch(seated, () => !editing.value && !shared() && (page.value = homePage()))
+// Changement de mode (écran, clavier ou joystick) : la rubrique de ce mode s'ouvre, les autres restent à un glissement.
+// Pas en s'asseyant (allumage, train…) ni depuis une rubrique commune (Favorites), sauf si le mode est choisi ici.
 watch(operatorMode, (m, old) => {
-  if (m && old && old !== 'inactive' && seated() && !editing.value && !isFav(page.value)) page.value = MODE_PAGE[m] ?? page.value
+  if (m && old && old !== 'inactive' && seated() && !editing.value && !shared()) page.value = pageOfMode(m) ?? page.value
 })
 function pick(c: Cmd): void {
-  if (c.mode && !editing.value) page.value = MODE_PAGE[c.mode] ?? page.value
+  if (c.mode && !editing.value) page.value = pageOfMode(c.mode) ?? page.value
 }
-// Page disparue : métier que le nouveau vaisseau ne fait pas (retour à Ship), écran de favoris vidé (retour au premier)
-watch(() => pages().some((p) => p.key === page.value), (ok) => !ok && (page.value = isFav(page.value) ? 'fav' : seated() ? 'ship' : 'foot'))
-// Édition : toutes les touches réaffichées, les masquées en transparence. Chaque changement est gardé aussitôt
-// (settings) ; Save referme l'édition, et les touches masquées disparaissent.
-const editing = ref(false)
-watch(gate, (g) => g === 'off' && (editing.value = false))
+
+// ---- Édition : on modifie un brouillon (draft), où toutes les rubriques sont proposées ; Save l'envoie au PC ----
+const editing = computed(() => draft.value !== null)
+const tabs = computed(() => pages(editing.value))
+// Rubrique disparue : métier que le nouveau vaisseau ne fait pas, vidée ou supprimée
+watch(() => tabs.value.some((p) => p.id === page.value), (ok) => !ok && (page.value = homePage()))
+watch(gate, (g) => g === 'off' && (draft.value = null))
+function edit(): void {
+  if (canEdit()) startEdit()
+  else tell(false, 'Restart SC Companion on your PC to edit the layout')
+}
+function addPage(): void {
+  const l = draft.value!
+  if (l.pages.length >= PAGES_MAX) return tell(false, `${PAGES_MAX} screens at most`)
+  const id = 'u' + Date.now().toString(36)
+  l.pages.push({ id, label: 'New screen', icon: 'star', seated: true, modes: [], keys: [] })
+  page.value = id
+}
+// Déplacer : toucher une touche, puis sa nouvelle place (une autre touche ou une case +), même dans une autre rubrique
+const held = ref<{ a: string; zone: Zone } | null>(null)
+watch(editing, () => (held.value = null))
+const isHeld = (a: string, zone: Zone): boolean => held.value?.a === a && held.value.zone === zone
+function tap(a: string, zone: Zone): void {
+  const at = zoneKeys(draft.value!, zone).indexOf(a)
+  if (at < 0) return // ancienne rubrique, encore visible le temps du glissement
+  if (!held.value) held.value = { a, zone }
+  else if (isHeld(a, zone)) held.value = null
+  else drop(zone, at)
+}
+function drop(zone: Zone, at?: number): void {
+  const h = held.value
+  if (!h) return document.getElementById('all-buttons')?.scrollIntoView({ behavior: 'smooth' }) // case + sans touche choisie : la liste
+  held.value = null
+  if (!place(draft.value!, h.a, zone, at, h.zone)) tell(false, zone === BASE_ZONE ? `Essentials are full (${BASE_MAX})` : `This screen is full (${PAGE_MAX})`)
+}
+function take(a: string, zone: Zone): void {
+  remove(draft.value!, a, zone)
+  held.value = null
+}
+function toggleOff(a: string): void {
+  const off = draft.value!.off
+  const i = off.indexOf(a)
+  if (i < 0) off.push(a)
+  else off.splice(i, 1)
+}
+const slot = (zone: Zone): boolean => editing.value && zone !== EMOTES && !isFull(draft.value!, zone) // case + à la fin
+
 // Touches seules : App.vue cache l'en-tête, les onglets et la bande mémoire ; ici, la ligne d'état. Mémorisé par appareil.
 const bare = computed(() => settings.command.bare)
 // Écran tactile : le même bouton passe aussi le navigateur en plein écran (impossible sur iPhone : barres cachées seulement).
@@ -63,7 +109,6 @@ function enterFullscreen(): void {
   toggleFullscreen()
 }
 function toggleBare(): void {
-  editing.value = false // Save est dans la ligne d'état, cachée
   settings.command.bare = !bare.value
   if (bare.value) {
     if (touch && !fullscreen.value) enterFullscreen()
@@ -87,8 +132,9 @@ onBeforeUnmount(() => document.removeEventListener('click', resume, { capture: t
 // commandes coupées : l'écran d'activation n'a pas ce bouton, on rend le reste de l'interface
 watch(gate, (g) => g === 'off' && (settings.command.bare = false), { immediate: true })
 const keys = computed(() => keysOf(page.value, editing.value))
+const cells = computed(() => keys.value.length + (slot(page.value) ? 1 : 0))
 // Les touches se partagent toute la place (grid.ts) ; les emotes, trop nombreuses, gardent une taille fixe et défilent
-const fill = computed(() => page.value !== 'emotes' && keys.value.length > 0)
+const fill = computed(() => page.value !== EMOTES && cells.value > 0)
 const stage = ref<HTMLElement>()
 const size = ref({ w: 0, h: 0 })
 const observer = new ResizeObserver(([e]) => (size.value = { w: e!.contentRect.width, h: e!.contentRect.height }))
@@ -97,18 +143,18 @@ watch(stage, (el) => {
   if (el) observer.observe(el)
 })
 onBeforeUnmount(() => observer.disconnect())
-const layout = computed(() => {
+const gridStyle = computed(() => {
   if (!fill.value) return undefined
-  const { cols, rows } = gridFor(keys.value.length, size.value.w, size.value.h)
+  const { cols, rows } = gridFor(cells.value, size.value.w, size.value.h, editing.value ? window.innerWidth > window.innerHeight : undefined) // édition : zone basse, même en portrait
   return { gap: `${GAP}px`, gridTemplate: `repeat(${rows}, minmax(0, ${KEY_MAX.h}px)) / repeat(${cols}, minmax(0, ${KEY_MAX.w}px))` }
 })
-const base = computed(() => (seated() ? baseOf(editing.value) : []))
-const bar = computed(() => (seated() ? barOf(editing.value) : []))
+const base = computed(() => (seated() || editing.value ? baseOf() : []))
+const bar = computed(() => (seated() || editing.value ? barOf(editing.value) : []))
 
 
 // ---- Glisser à gauche / à droite : page suivante / précédente (écran tactile) ----
 const dir = ref<'next' | 'prev'>('next') // sens de l'animation, aussi quand on touche un onglet
-const index = (k: PageKey): number => (isFav(k) ? Number(k.slice(3) || 1) - 100 : PAGES.findIndex((p) => p.key === k))
+const index = (id: string): number => tabs.value.findIndex((p) => p.id === id)
 watch(page, (now, old) => {
   dir.value = index(now) > index(old) ? 'next' : 'prev'
   window.scrollTo(0, 0)
@@ -128,9 +174,8 @@ function touchEnd(e: TouchEvent): void {
   start = null
   // geste net et horizontal, pour ne pas le confondre avec le défilement
   if (!quick || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return
-  const list = pages()
-  const next = list[list.findIndex((p) => p.key === page.value) + (dx < 0 ? 1 : -1)]
-  if (next) page.value = next.key
+  const next = tabs.value[index(page.value) + (dx < 0 ? 1 : -1)]
+  if (next) page.value = next.id
 }
 </script>
 
@@ -140,9 +185,10 @@ function touchEnd(e: TouchEvent): void {
     <Teleport to="#sub-tabs">
       <button type="button" class="nav-tab back" aria-label="Back to Monitor" @click="settings.screen = 'monitor'"><CmdIcon name="back" /></button>
       <template v-if="gate !== 'off'">
-        <button v-for="p in pages()" :key="p.key" type="button" class="nav-tab page-tab" :class="{ on: page === p.key }" :aria-label="p.label" :aria-current="page === p.key ? 'page' : undefined" @click="page = p.key">
-          <CmdIcon :name="p.icon" /><span>{{ p.label }}</span>
+        <button v-for="p in tabs" :key="p.id" type="button" class="nav-tab page-tab" :class="{ on: page === p.id }" :aria-label="p.label" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id">
+          <CmdIcon :name="p.icon in ICONS ? (p.icon as IconName) : 'star'" /><span>{{ p.label }}</span>
         </button>
+        <button v-if="editing" type="button" class="nav-tab page-tab add" aria-label="Add a screen" title="Add a screen" @click="addPage"><CmdIcon name="plus" /><span>+ Add</span></button>
       </template>
     </Teleport>
 
@@ -158,45 +204,60 @@ function touchEnd(e: TouchEvent): void {
     </div>
 
     <template v-else>
-      <p v-if="gate" class="gate" role="status">{{ GATE_TEXT[gate] }}</p>
+      <p v-if="gate && !editing" class="gate" role="status">{{ GATE_TEXT[gate] }}</p>
 
       <!-- toujours visible aux commandes : SCM / NAV | modes, l'actif allumé -->
       <div v-if="bar.length" class="bar">
         <div v-for="s in bar" :key="s.title" class="seg-group" role="group" :aria-label="s.title" :style="{ flexGrow: s.cmds.length }">
-          <CommandKey v-for="c in s.cmds" :key="c.a" seg :cmd="c" :off="off(c.a)" :editing="editing" @click="pick(c)" />
+          <CommandKey v-for="c in s.cmds" :key="c.a" shape="seg" :cmd="c" :off="off(c.a)" :edit="editing ? 'eye' : undefined" :hidden="editing && layout.off.includes(c.a)" @click="pick(c)" @tap="toggleOff(c.a)" />
         </div>
       </div>
 
-      <div ref="stage" class="stage" :class="{ fill }">
+      <div ref="stage" class="stage" :class="{ fill, editing }">
         <Transition :name="dir" mode="out-in">
-          <div :key="page" class="keys" :class="{ fill }" :style="layout">
-            <CommandKey v-for="c in keys" :key="c.a" :cmd="c" :off="off(c.a)" :editing="editing" :fav-page="isFav(page)" :fill="fill" />
-            <p v-if="!keys.length" class="empty">
-              {{ isFav(page) ? 'No favorites yet. Tap the star on a button to find it here.' : page === 'emotes' && !available ? 'Waiting for the game…' : 'Every button here is hidden. Tap Edit to bring some back.' }}
-            </p>
+          <div :key="page" class="keys" :class="{ fill }" :style="gridStyle">
+            <template v-if="page === EMOTES">
+              <CommandKey v-for="c in keys" :key="c.a" :cmd="c" :off="off(c.a)" :edit="editing ? 'eye' : undefined" :hidden="editing && layout.off.includes(c.a)" @tap="toggleOff(c.a)" />
+            </template>
+            <template v-else>
+              <CommandKey v-for="c in keys" :key="c.a" shape="fill" :cmd="c" :off="off(c.a)" :edit="editing ? 'move' : undefined" :selected="isHeld(c.a, page)" @tap="tap(c.a, page)" @remove="take(c.a, page)" />
+              <button v-if="slot(page)" type="button" class="slot" :class="{ ready: held }" :aria-label="held ? 'Put it here' : 'Add a button'" @click="drop(page)"><CmdIcon name="plus" /></button>
+            </template>
+            <p v-if="!cells" class="empty">{{ page === EMOTES && !available ? 'Waiting for the game…' : 'No buttons here. Tap Edit to add some.' }}</p>
           </div>
         </Transition>
       </div>
 
-      <div class="dock" :class="{ bare }">
+      <div class="dock" :class="{ bare, editing, flow: base.length }">
         <!-- utiles dans tous les modes : toujours les mêmes, au même endroit -->
-        <div v-if="base.length" class="base" role="group" aria-label="Always at hand">
-          <CommandKey v-for="c in base" :key="c.a" mini :cmd="c" :off="off(c.a)" :editing="editing" />
+        <div v-if="base.length || editing" class="base" role="group" aria-label="Always at hand">
+          <CommandKey v-for="c in base" :key="c.a" shape="mini" :cmd="c" :off="off(c.a)" :edit="editing ? 'move' : undefined" :selected="isHeld(c.a, BASE_ZONE)" @tap="tap(c.a, BASE_ZONE)" @remove="take(c.a, BASE_ZONE)" />
+          <button v-if="slot(BASE_ZONE)" type="button" class="slot" :class="{ ready: held }" aria-label="Add to essentials" @click="drop(BASE_ZONE)"><CmdIcon name="plus" /></button>
         </div>
         <!-- onglets cachés : un point par page, celui de la page ouverte plus large -->
         <nav v-if="bare" class="dots" aria-label="Screens">
-          <button v-for="p in pages()" :key="p.key" type="button" :class="{ on: page === p.key }" :title="p.label" :aria-label="p.label" :aria-current="page === p.key ? 'page' : undefined" @click="page = p.key" />
+          <button v-for="p in tabs" :key="p.id" type="button" :class="{ on: page === p.id }" :title="p.label" :aria-label="p.label" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id" />
         </nav>
-        <button type="button" class="bare-btn" :aria-pressed="bare" :title="bare ? 'Show bars' : 'Buttons only'" :aria-label="bare ? 'Show bars' : 'Buttons only'" @click="toggleBare">
+        <button v-if="!editing" type="button" class="bare-btn" :aria-pressed="bare" :title="bare ? 'Show bars' : 'Buttons only'" :aria-label="bare ? 'Show bars' : 'Buttons only'" @click="toggleBare">
           <CmdIcon :name="bare ? 'shrink' : 'expand'" />
         </button>
       </div>
 
+      <CommandEdit v-if="editing" v-model:page="page" />
+
       <footer v-if="!bare">
-        <span v-if="editing" class="tip">{{ isFav(page) ? 'Tap a star to remove it' : 'Tap a button to hide or show it' }}</span>
+        <span v-if="editing && !last" class="tip">{{ held ? 'Now tap its new place' : 'Tap a button to move it' }}</span>
         <span v-else role="status" :class="{ bad: last && !last.ok }">{{ last?.text ?? 'Ready' }}</span>
-        <button v-if="onPc && !editing" type="button" class="link" @click="setCommands(false)">Turn off commands</button>
-        <button type="button" class="edit" :class="{ on: editing }" :aria-pressed="editing" @click="editing = !editing">{{ editing ? 'Save' : 'Edit' }}</button>
+        <template v-if="editing">
+          <button type="button" class="edit" @click="draft = null">Cancel</button>
+          <button type="button" class="edit on" @click="saveEdit">Save</button>
+        </template>
+        <template v-else>
+          <button v-if="onPc" type="button" class="link" @click="setCommands(false)">Turn off commands</button>
+          <button type="button" class="edit" @click="edit">Edit</button>
+          <!-- écran bas : ici plutôt qu'au-dessus de la ligne, il faudrait défiler pour l'atteindre -->
+          <button type="button" class="bare-btn low" title="Buttons only" aria-label="Buttons only" @click="toggleBare"><CmdIcon name="expand" /></button>
+        </template>
       </footer>
     </template>
   </section>
@@ -287,6 +348,12 @@ function touchEnd(e: TouchEvent): void {
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     min-height: 130px;
   }
+
+  // édition : les réglages sont dessous, la page défile
+  &.fill.editing {
+    flex: none;
+    height: max(240px, 38dvh);
+  }
 }
 
 .keys {
@@ -340,10 +407,42 @@ function touchEnd(e: TouchEvent): void {
     pointer-events: auto;
   }
 
+  // avec les essentiels : à la suite des touches, jamais par-dessus ; pas la place = la page défile
+  &.flow,
+  &.editing {
+    position: static;
+  }
+
+  &.editing {
+    grid-template-columns: 1fr;
+  }
+
   &.bare {
     grid-template-columns: 1fr auto 1fr; // points centrés
     bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     margin-bottom: 0;
+  }
+}
+
+// case + : fin de rubrique ou des essentiels ; en jaune quand une touche attend sa place
+.slot {
+  display: grid;
+  place-items: center;
+  min-height: 50px;
+  padding: 0;
+  border: 2px dashed var(--line);
+  border-radius: 16px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+
+  svg {
+    width: 24px;
+  }
+
+  &.ready {
+    border-color: var(--amber);
+    color: var(--amber);
   }
 }
 
@@ -358,7 +457,7 @@ function touchEnd(e: TouchEvent): void {
   background: var(--bg);
 
   @media (min-width: 600px) {
-    .dock:not(.bare) > & {
+    .dock:not(.bare, .editing) > & {
       grid-column: 1 / 3;
       margin-right: 10px;
     }
@@ -421,6 +520,27 @@ function touchEnd(e: TouchEvent): void {
 
   svg {
     width: 20px;
+  }
+}
+
+// écran bas (téléphone en paysage) avec les barres : le bouton est dans la ligne d'état
+.bare-btn.low {
+  display: none;
+}
+
+@media (max-height: 500px) {
+  .bare-btn.low {
+    display: grid;
+    flex: none;
+  }
+
+  .dock:not(.bare) > .bare-btn {
+    display: none;
+  }
+
+  .dock:not(.bare, .editing) > .base {
+    grid-column: 1 / -1;
+    margin-right: 0;
   }
 }
 

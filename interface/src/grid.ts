@@ -5,15 +5,15 @@ const HOLE = 0.08 // une case vide coûte 8 % de la taille : 2 × 5 plutôt que 
 
 /**
  * Colonnes et lignes qui donnent les plus grandes touches dans w × h.
- * Écran en largeur : jamais plus de 2 lignes, et toujours 2 à partir de 5 touches (6 = 3 × 2, 14 = 7 × 2).
+ * Écran en largeur (wide) : jamais plus de 2 lignes, et toujours 2 à partir de 5 touches (6 = 3 × 2, 14 = 7 × 2).
  */
-export function gridFor(n: number, w: number, h: number): { cols: number; rows: number } {
+export function gridFor(n: number, w: number, h: number, wide = w > h): { cols: number; rows: number } {
   let best = { cols: Math.max(1, Math.ceil(n / 2)), rows: n > 1 ? 2 : 1 }
-  if (n < 1 || w <= 0 || h <= 0 || (w > h && n >= 5)) return best
+  if (n < 1 || w <= 0 || h <= 0 || (wide && n >= 5)) return best
   let top = -1
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols)
-    if (w > h && rows > 2) continue
+    if (wide && rows > 2) continue
     const side = Math.min(KEY_MAX.w, KEY_MAX.h, (w - GAP * (cols - 1)) / cols, (h - GAP * (rows - 1)) / rows)
     const score = side * (1 - HOLE * (cols * rows - n))
     if (score > top) {
