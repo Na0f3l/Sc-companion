@@ -64,6 +64,22 @@ Two screens that follow the game on their own: **Ship** when you're at the contr
 
 ---
 
+## Your own button panel
+
+Open **Command** on your phone and it becomes a touch panel for your ship: landing gear, lights, quantum drive, mining consumables, salvage heads, turrets, emotes… Buttons light up with the real state of the ship.
+
+![Command panel on a phone](docs/command.png)
+
+- **It follows you.** Switch to mining, scan or quantum mode in the game and the matching screen opens. The buttons you always need stay in a small row underneath.
+- **Make it yours.** Tap **Edit** to move buttons, build your own screens (name, icon, which mode opens them) and choose your essentials. The layout is kept on your PC and shared by all your screens.
+- **Every action the game allows.** Edit lists them all, including the ones a future patch may add. The game doesn't offer missiles or countermeasures.
+- **Nothing but buttons.** The two-arrow button hides everything else and goes full screen on phones that support it. If your RAM climbs too high, a small reminder shows up.
+- **Safe by design.** Off until you turn it on from your PC. One tap sends one command, nothing runs on its own, and ejecting, self-destruct or jettison need a long press.
+
+To use it: turn on **Command** in the app on your PC, and **Game Telemetry Actions** in Star Citizen (*Options › Comms, FOIP, VR & Head Tracking*). Add `?command` to the address and bookmark it to open straight on the panel.
+
+---
+
 ## Know when things go wrong
 
 You can't watch your HUD all the time, and you don't have to. When something happens, the whole screen flashes with a short message in **amber** (heads up), **red** (act now) or **green** (all clear), and a sound plays. Locks, component damage and the rest each have their own sound, so after a while you know what's going on without even looking.
@@ -182,8 +198,8 @@ Click **Preview mode** on the waiting screen to explore both screens with sample
 ### Compatibility and known limits
 
 - **Windows 64-bit only.** Phones and tablets connect through their browser.
-- **Live screens work on Star Citizen LIVE 4.10.** At the time of writing, the 5.0 PTU doesn't send telemetry: SC Companion shows *No telemetry* instead of the live screens, and the live screens come back on their own if the game turns it on again. Memory watch, session logging and ship sheets keep working either way.
-- **What the game doesn't send, SC Companion can't show.** Quantum fuel, hull, shields and drug levels aren't in the telemetry today. Their spots are marked *coming soon* and will light up if the game starts sending them.
+- **Made for Star Citizen 5.0 and later.** The game settings to turn on (*Options › Comms, FOIP, VR & Head Tracking*) are listed on the waiting screen, under **Game telemetry**, with what is still missing. Memory watch, session logging and ship sheets keep working without telemetry.
+- **What the game doesn't send, SC Companion can't show.** The speed limiter's value or the state of the flashlight, for example, aren't in the telemetry.
 - The mini-game is PC only (no touch controls yet).
 
 ### Your data

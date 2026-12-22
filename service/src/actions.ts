@@ -9,7 +9,8 @@
 import type { Flat } from './flat.ts'
 import type { Source } from './sources/source.ts'
 
-export const DANGER = new Set(['v_eject', 'v_self_destruct', 'v_emergency_exit', 'v_jettison_volatile_cargo'])
+// par motif, pour couvrir aussi une variante ajoutée par un patch (mêmes règles : interface/src/actionName.ts)
+export const DANGER = /eject|self_destruct|emergency_exit|jettison/
 // Bascules dont le jeu n'envoie pas l'état : on retient ici la dernière commande réussie, commune à tous les écrans
 // (cmd.<action>). Faite au clavier, une bascule n'est pas vue : l'écran peut corriger l'état (flip).
 const TRACKED = ['toggle_flashlight', 'toggleEquipHelmet']
@@ -43,7 +44,7 @@ export function createCommands(source: Pick<Source, 'actions' | 'trigger'>, enab
     async run(name: unknown, holdMs: unknown, confirm: unknown): Promise<ActionResult> {
       if (!enabled()) return { status: 'DISABLED' }
       if (typeof name !== 'string') return { status: 'UNKNOWN_ACTION' }
-      if (DANGER.has(name) && confirm !== true) return { status: 'CONFIRM' }
+      if (DANGER.test(name) && confirm !== true) return { status: 'CONFIRM' }
       const t = now()
       if (t - last < MIN_GAP_MS) return { status: 'RATE_LIMITED' }
       last = t

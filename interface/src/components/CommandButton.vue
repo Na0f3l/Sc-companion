@@ -13,6 +13,8 @@ const state = computed(() => stateOf(props.cmd))
 const guard = computed(() => props.cmd.guard ?? (props.cmd.guardOn && state.value === 'on' ? 'caution' : undefined))
 const holdMs = computed(() => (guard.value ? HOLD_MS[guard.value] : 0))
 
+const info = computed(() => props.cmd.info?.() ?? '')
+
 const holding = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 let skipClick = false // le clic qui suit un appui long ne doit rien envoyer
@@ -69,7 +71,7 @@ onBeforeUnmount(cancel)
   <button
     type="button"
     class="cmd"
-    :class="[shape, guard, fx[cmd.a], state, { holding }]"
+    :class="[shape, guard, fx[cmd.a], state, { holding, told: info }]"
     :style="holdMs ? { '--hold': `${holdMs}ms` } : undefined"
     :disabled="off"
     :aria-pressed="state === undefined ? undefined : state === 'on'"
@@ -89,6 +91,7 @@ onBeforeUnmount(cancel)
       <span v-if="holdMs" class="gauge" aria-hidden="true" />
       <CmdIcon v-if="cmd.icon" :name="cmd.icon" class="icon" />
       <span class="name">{{ cmd.label }}</span>
+      <span v-if="info" class="info">{{ info }}</span>
       <span v-if="holdMs" class="hint">Hold</span>
     </span>
   </button>
@@ -214,6 +217,10 @@ onBeforeUnmount(cancel)
     .name {
       font-size: clamp(11px, 9.5cqmin, 17px);
     }
+
+    .info {
+      font-size: clamp(11px, 9cqmin, 17px);
+    }
   }
 
   // rangée de base : petite touche, hauteur fixe
@@ -307,6 +314,27 @@ onBeforeUnmount(cancel)
 .icon,
 .name {
   position: relative;
+}
+
+// valeur du moment (saut quantique, hauteur au sol) ; petite touche : à la place du nom, l'icône suffit
+.info {
+  position: relative;
+  color: var(--amber);
+  font: 600 12px/1 var(--font-num);
+  white-space: nowrap;
+
+  .on & {
+    color: inherit;
+  }
+
+  .mini & {
+    font-size: 11px;
+  }
+}
+
+.mini.told .name {
+  position: absolute;
+  opacity: 0; // reste lu par les lecteurs d'écran
 }
 
 // protégée : « Hold » en bas de la touche, sans décaler le reste

@@ -3,7 +3,7 @@
 // Modifie le brouillon (draft) ; Save et Cancel sont dans la ligne d'état de CommandView. Chargé à la première édition.
 import { computed, ref, watch } from 'vue'
 import { ICONS, type IconName } from '@/cmdIcons'
-import { BAR, catalog, defaultLayout, draft, EMOTES, jobOnly, tell } from '@/commands'
+import { available, BAR, catalog, defaultLayout, draft, EMOTES, jobOnly, otherActions, tell } from '@/commands'
 import { BASE_ZONE, BASE_MAX, LABEL_MAX, PAGE_MAX, place, remove, shiftPage, toggleMode, zoneKeys } from '@/layout'
 import CmdIcon from './CmdIcon.vue'
 
@@ -91,6 +91,13 @@ function reset(): void {
           </button>
         </div>
       </div>
+      <details v-if="available && otherActions().length" class="set">
+        <summary>Other game actions ({{ otherActions().length }})</summary>
+        <div class="tiles">
+          <button v-for="c in otherActions()" :key="c.a" type="button" class="tile" :class="{ on: here.has(c.a) }" :aria-pressed="here.has(c.a)" :title="c.a" @click="toggle(c.a)">{{ c.label }}</button>
+        </div>
+      </details>
+      <small v-else>Emotes and other actions appear here once you are in the Verse.</small>
       <button type="button" class="chip" @click="reset">Back to the default layout</button>
     </section>
   </div>
@@ -211,6 +218,13 @@ h3 {
   color: var(--muted);
   font: 600 11px var(--font-ui);
   letter-spacing: 0.06em;
+}
+
+summary {
+  padding: 10px 0;
+  color: var(--cyan);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .tiles {

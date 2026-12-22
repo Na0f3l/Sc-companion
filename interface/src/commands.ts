@@ -3,10 +3,11 @@
 // Chargé seulement à la première ouverture de Command (avec CommandView).
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { emoteIcon, type IconName } from './cmdIcons'
+import { guardOf, isDead, nameOf } from './actionName'
 import { fromLegacy, type Layout, parseLayout, type Rubric } from './layout'
 import { settings } from './settings'
 import { dataUrl, shipKey, shipsStamp } from './ships'
-import { ACT, annunciator, bool, demo, has, onReply, operatorMode, sendRaw, str, tm, VEH, WPN, type OperatorMode } from './telemetry'
+import { ACT, annunciator, bool, demo, has, num, onReply, operatorMode, sendRaw, str, tm, VEH, WPN, type OperatorMode } from './telemetry'
 
 export type Job = 'mining' | 'salvage' | 'refuel'
 export interface Cmd {
@@ -20,6 +21,7 @@ export interface Cmd {
   guardOn?: boolean // appui maintenu seulement pour éteindre
   icon?: IconName
   on?: () => State // état lu dans la télémétrie
+  info?: () => string // valeur du moment, sous le nom ; '' = rien à dire
   mode?: OperatorMode // touche de la barre : ouvre la rubrique de ce mode
   job?: Job // seulement dans un vaisseau de ce métier
   tracked?: boolean // état non envoyé par le jeu : dernier état commandé, retenu par le service (cmd.<action>)
@@ -77,6 +79,32 @@ const quantum = (): State => {
   return q.endsWith('_ALIGNING') ? 'busy' : is(q.endsWith('_TRAVELING'))
 }
 
+const pct = (v: number): string => `${Math.floor(v * 100)}%`
+/** Sous Engage QT : préparation du drive, calibration, temps restant ; prêt : carburant quantique. */
+function quantumInfo(): string {
+  const q = `${VEH}quantum_travel.`
+  const spool = num(q + 'spool_ratio')
+  switch (str(q + 'state').replace('QUANTUM_TRAVEL_STATE_', '')) {
+    case 'IDLE':
+      return spool < 1 ? `Spool ${pct(spool)}` : `Fuel ${pct(num(`${VEH}flight.instruments.quantum_fuel`))}`
+    case 'ALIGNING':
+      return `Align ${pct(num(q + 'calibration_ratio'))}`
+    case 'TRAVELING': {
+      const s = Math.max(0, Math.ceil(num(q + 'eta_seconds')))
+      return s ? (s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`) : 'In jump'
+    }
+    case 'COOLDOWN':
+      return 'Cooldown'
+    default:
+      return ''
+  }
+}
+/** Sous Landing gear : hauteur au radar, à l'approche du sol. */
+function groundInfo(): string {
+  const m = num(`${VEH}flight.instruments.radar_altitude`)
+  return m > 0 && m < 200 ? `${Math.round(m)} m` : ''
+}
+
 // guard « danger » : même liste que DANGER dans service/src/actions.ts (qui exige la confirmation)
 /** Rubrique par défaut. seated : aux commandes / à pied / les deux (absent). */
 export interface Page {
@@ -86,6 +114,7 @@ export interface Page {
   seated?: boolean
   modes?: OperatorMode[] // modes qui l'ouvrent ; seulement Mining / Salvage : proposée dans les vaisseaux de ce métier
   cmds: Cmd[]
+  extra?: Cmd[] // du même thème, mais posées nulle part au départ : à ajouter dans Edit
 }
 // Barre toujours visible aux commandes, sur toutes les pages : SCM / NAV et modes du poste
 export const BAR: Section[] = [
@@ -114,7 +143,7 @@ export const BAR: Section[] = [
 export const BASE: Cmd[] = [
   { a: 'v_ifcs_vector_decoupling_toggle', icon: 'decouple', label: 'Decoupled', on: () => is(seated() && !bool(`${VEH}flight.settings.ifcs_coupled.active`)) },
   { a: 'v_ifcs_toggle_gforce_safety', icon: 'gsafe', label: 'G-safe', on: ifcs('ifcs_g_safe') },
-  { a: 'v_toggle_landing_system', label: 'Landing gear', icon: 'gear', on: deploy('gear') },
+  { a: 'v_toggle_landing_system', label: 'Landing gear', icon: 'gear', on: deploy('gear'), info: groundInfo },
   { a: 'v_vtol_toggle', label: 'VTOL', icon: 'vtol', on: deploy('vtol') },
   { a: 'v_lights', label: 'Lights', icon: 'lights', on: flag('lights_enabled') },
   { a: 'v_atc_request', label: 'Call ATC', icon: 'atc' },
@@ -136,6 +165,15 @@ export const PAGES: Page[] = [
       { a: 'v_starmap', label: 'Starmap', icon: 'map' },
       { a: 'pc_pit_inventory', label: 'Inventory', icon: 'bag' },
     ],
+    extra: [
+      { a: 'foip_viewownplayer', label: 'Self view', icon: 'person', hold: 2500 },
+      { a: 'foip_cyclechannel', label: 'FOIP channel', icon: 'atc' },
+      { a: 'headtrack_enabled', label: 'Head tracking', icon: 'esp' },
+      { a: 'headtrack_recenter_device', label: 'Recenter head', icon: 'reset' },
+      { a: 'hmd_toggle', label: 'VR headset', icon: 'visor' },
+      { a: 'hmd_recenter', label: 'Recenter VR', icon: 'reset' },
+      { a: 'hmd_theater_mode_toggle', label: 'VR theater', icon: 'hud' },
+    ],
   },
   {
     key: 'ship',
@@ -152,6 +190,14 @@ export const PAGES: Page[] = [
       { a: 'v_toggle_all_portlocks', label: 'Port locks', icon: 'port' },
       { a: 'v_light_amplification_toggle', label: 'Night vision', icon: 'night', on: flag('flight.settings.flight_light_amplification') },
     ],
+    extra: [
+      { a: 'v_master_mode_cycle', label: 'SCM / NAV', icon: 'cycle' },
+      { a: 'v_operator_mode_cycle_back', label: 'Previous mode', icon: 'back' },
+      { a: 'v_operator_mode_cycle_forward', label: 'Next mode', icon: 'forward' },
+      { a: 'v_emergency_exit', label: 'Emergency exit', icon: 'exit', guard: 'danger' },
+      { a: 'v_eject', label: 'Eject', icon: 'eject', guard: 'danger' },
+      { a: 'v_self_destruct', label: 'Self-destruct', icon: 'boom', guard: 'danger' },
+    ],
   },
   {
     key: 'travel',
@@ -160,11 +206,16 @@ export const PAGES: Page[] = [
     seated: true,
     modes: ['quantum'],
     cmds: [
-      { a: 'v_toggle_qdrive_engagement', label: 'Engage QT', icon: 'quantum', on: quantum },
+      { a: 'v_toggle_qdrive_engagement', label: 'Engage QT', icon: 'quantum', on: quantum, info: quantumInfo },
       { a: 'v_starmap', label: 'Starmap', icon: 'map' },
       { a: 'v_atc_loading_area_request', label: 'Loading area', icon: 'cargo' },
       { a: 'v_toggle_docking_request', label: 'Docking', icon: 'dock' },
       { a: 'v_transform_cycle', label: 'Transform', icon: 'wings', on: deploy('transformation') },
+    ],
+    extra: [
+      { a: 'v_target_hail', label: 'Hail target', icon: 'e_greet' },
+      { a: 'tractor_beam_vehicle_decrease_distance', label: 'Tractor −', icon: 'narrow' },
+      { a: 'tractor_beam_vehicle_increase_distance', label: 'Tractor +', icon: 'widen' },
     ],
   },
   {
@@ -183,6 +234,12 @@ export const PAGES: Page[] = [
       { a: 'v_ifcs_speed_limiter_down', icon: 'limitDown', label: 'Limit −', hold: 250, longHold: 1500 },
       { a: 'v_ifcs_speed_limiter_up', icon: 'limitUp', label: 'Limit +', hold: 250, longHold: 1500 },
     ],
+    extra: [
+      { a: 'v_ifcs_command_toggle', label: 'Command assist', icon: 'sliders', on: ifcs('ifcs_command_behaviour') },
+      { a: 'v_ifcs_core_toggle', label: 'IFCS core', icon: 'chip', guardOn: true, on: ifcs('ifcs_core') },
+      { a: 'v_ifcs_throttle_swap_mode', label: 'Throttle mode', icon: 'sliders' },
+      { a: 'v_ifcs_reset_gmeter_max', label: 'Reset max G', icon: 'reset' },
+    ],
   },
   {
     key: 'weapons',
@@ -195,6 +252,12 @@ export const PAGES: Page[] = [
       { a: 'v_weapon_gimbals_state_toggle', icon: 'gimbal', label: 'Gimbal lock', on: wpn('gimbals_locked') },
       { a: 'v_weapon_staggered_fire_toggle', icon: 'stagger', label: 'Staggered fire', on: wpn('staggered_fire') },
       { a: 'v_weapon_pip_toggle_lead_lag', icon: 'lag', label: 'Lag pips', on: wpn('use_lag_pips') },
+    ],
+    extra: [
+      { a: 'v_weapon_pip_combination_type_toggle', label: 'Combined pips', icon: 'guns' },
+      { a: 'v_weapon_pip_prec_line_toggle', label: 'Precision lines', icon: 'axis', on: wpn('precision_lines') },
+      { a: 'v_weapon_pip_fade_toggle', label: 'Pip fading', icon: 'eye' },
+      { a: 'v_weapon_ui_scale_toggle', label: 'Gunsight scale', icon: 'scan' },
     ],
   },
   {
@@ -255,6 +318,11 @@ export const PAGES: Page[] = [
       { a: 'v_salvage_toggle_gimbal_mode', icon: 'gimbal', label: 'Gimbal mode' },
       { a: 'v_salvage_reset_gimbal', icon: 'reset', label: 'Reset gimbal' },
     ],
+    extra: [
+      { a: 'v_salvage_cycle_modifiers_left', label: 'Left modifier', icon: 'cycle' },
+      { a: 'v_salvage_cycle_modifiers_right', label: 'Right modifier', icon: 'cycle' },
+      { a: 'v_salvage_cycle_modifiers_structural', label: 'Struct. modifier', icon: 'cycle' },
+    ],
   },
 ]
 
@@ -272,12 +340,19 @@ const emotes = (): Cmd[] =>
     .map(emote)
 
 // ---- Rangement ---------------------------------------------------------------------
-const CATALOG = new Map([...BASE, ...PAGES.flatMap((p) => p.cmds)].map((c) => [c.a, c]))
-/** Toutes les touches, par thème d'origine (choix des touches dans Edit). */
+const CATALOG = new Map([...BASE, ...PAGES.flatMap((p) => [...p.cmds, ...(p.extra ?? [])])].map((c) => [c.a, c]))
+/** Toutes les touches connues, par thème d'origine (choix des touches dans Edit). */
 export const catalog = (): Section[] =>
-  [{ title: 'Essentials', cmds: BASE }, ...PAGES.map((p) => ({ title: p.label, cmds: p.cmds })), { title: 'Emotes', cmds: emotes() }].filter((s) => s.cmds.length)
-// une action retirée de l'appli reste dans le rangement, sans touche
-const cmdsOf = (keys: string[]): Cmd[] => keys.map((a) => CATALOG.get(a) ?? (a.startsWith('emote_') ? emote(a) : undefined)).filter((c) => c !== undefined)
+  [{ title: 'Essentials', cmds: BASE }, ...PAGES.map((p) => ({ title: p.label, cmds: [...p.cmds, ...(p.extra ?? [])] })), { title: 'Emotes', cmds: emotes() }].filter((s) => s.cmds.length)
+// action inconnue de l'appli : touche déduite de son nom (grisée si le jeu ne l'accepte plus)
+const other = (a: string): Cmd => ({ a, label: nameOf(a), icon: 'sliders', guard: guardOf(a) })
+const IN_BAR = new Set(BAR.flatMap((s) => s.cmds.map((c) => c.a)))
+/** Le reste de la liste du jeu : variantes on / off, et nouveautés d'un patch sans attendre une mise à jour de l'appli. */
+export const otherActions = (): Cmd[] =>
+  Object.keys(available.value ?? {})
+    .filter((a) => !CATALOG.has(a) && !IN_BAR.has(a) && !a.startsWith('emote_') && !isDead(a))
+    .map(other)
+const cmdsOf = (keys: string[]): Cmd[] => keys.map((a) => CATALOG.get(a) ?? (a.startsWith('emote_') ? emote(a) : other(a)))
 
 export const defaultLayout = (): Layout => ({
   base: BASE.map((c) => c.a),

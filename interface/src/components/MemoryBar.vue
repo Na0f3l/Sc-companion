@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 import { has, num, sendConfig, str } from '@/telemetry'
 import NumberStepper from './NumberStepper.vue'
 import { RAM_DEFAULTS, settings } from '@/settings'
+import { commit, gameHigh, leak, running, scGb, tone } from '@/ram'
 import RamTimeline from './RamTimeline.vue'
 import { canFullscreen, fullscreen, toggleFullscreen } from '@/wakelock'
 
@@ -43,22 +44,8 @@ function kbps(k: string): string {
   return b >= 1e6 ? `${(b / 1e6).toFixed(1)} Mb/s` : `${Math.round(b / 1000)} kb/s`
 }
 
-const running = computed(() => has('sc.private_mb'))
-const scGb = computed(() => num('sc.private_mb') / 1024)
 const delta = computed(() => num('sc.delta5_mb'))
-const commit = computed(() => num('sys.commit_pct'))
-const leak = computed(() => str('sc.leak'))
-
-// Couleur de la bande : mêmes seuils que les alertes (réglables ci-dessous)
 const ram = settings.ram
-const gameHigh = computed(() => running.value && ram.gameGb > 0 && scGb.value > ram.gameGb)
-const tone = computed(() =>
-  leak.value === 'leak' || commit.value >= ram.critPct
-    ? 'crit'
-    : commit.value >= ram.warnPct || leak.value === 'rising' || gameHigh.value
-      ? 'warn'
-      : 'ok',
-)
 // Fuite : réglage commun à tous les écrans, gardé par le service (service/src/config.ts, mêmes valeurs par défaut)
 const LEAK_DEFAULTS = { rate: 100, duration: 45 }
 const leakRate = computed({ get: () => num('cfg.leak_rate', LEAK_DEFAULTS.rate), set: (v) => sendConfig('leakRate', v) })

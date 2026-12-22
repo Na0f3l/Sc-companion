@@ -9,6 +9,7 @@ import { BASE_MAX, BASE_ZONE, isFull, PAGE_MAX, PAGES_MAX, place, remove, type Z
 import { settings } from '@/settings'
 import { demo, has, link, operatorMode, str, tm } from '@/telemetry'
 import { GAP, gridFor, KEY_MAX } from '@/grid'
+import { commit, leak, running, scGb, tone } from '@/ram'
 import { canFullscreen, fullscreen, toggleFullscreen } from '@/wakelock'
 import CmdIcon from '@/components/CmdIcon.vue'
 import CommandKey from '@/components/CommandKey.vue'
@@ -234,6 +235,8 @@ function touchEnd(e: TouchEvent): void {
           <CommandKey v-for="c in base" :key="c.a" shape="mini" :cmd="c" :off="off(c.a)" :edit="editing ? 'move' : undefined" :selected="isHeld(c.a, BASE_ZONE)" @tap="tap(c.a, BASE_ZONE)" @remove="take(c.a, BASE_ZONE)" />
           <button v-if="slot(BASE_ZONE)" type="button" class="slot" :class="{ ready: held }" aria-label="Add to essentials" @click="drop(BASE_ZONE)"><CmdIcon name="plus" /></button>
         </div>
+        <!-- bande mémoire cachée : rappel seulement quand elle serait orange ou rouge -->
+        <span v-if="bare && tone !== 'ok'" class="ram" :class="tone" role="status">{{ leak === 'leak' ? 'Leak' : 'RAM' }} {{ running ? `${scGb.toFixed(1)} GB` : `${Math.round(commit)}%` }}</span>
         <!-- onglets cachés : un point par page, celui de la page ouverte plus large -->
         <nav v-if="bare" class="dots" aria-label="Screens">
           <button v-for="p in tabs" :key="p.id" type="button" :class="{ on: page === p.id }" :title="p.label" :aria-label="p.label" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id" />
@@ -461,6 +464,26 @@ function touchEnd(e: TouchEvent): void {
       grid-column: 1 / 3;
       margin-right: 10px;
     }
+  }
+}
+
+.ram {
+  grid-row: 2; // sous les essentiels, à gauche des points
+  justify-self: start;
+  padding: 5px 8px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--amber);
+  font: 600 11px/1 var(--font-num);
+  white-space: nowrap;
+
+  &.crit {
+    color: var(--red);
+  }
+
+  .dock:not(.flow) > & {
+    grid-row: 1; // à pied : pas d'essentiels
   }
 }
 
