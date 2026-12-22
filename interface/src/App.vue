@@ -484,20 +484,18 @@ const TABS = [
 .tabs {
   zoom: var(--unzoom, 1);
   display: flex;
-  flex-wrap: wrap;
   gap: 8px 16px;
   margin-bottom: -6px;
 }
 
 .group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: flex; // onglets soudés : pas d'écart (base.scss, .nav-tab)
+  align-items: stretch;
 }
 
 .sub {
-  flex-wrap: wrap; // rubriques ajoutées par l'utilisateur
   justify-content: flex-end;
+  min-width: 0; // les noms des rubriques se raccourcissent plutôt que de passer à la ligne
   margin-left: auto;
 }
 
@@ -515,7 +513,8 @@ const TABS = [
 
 .tabs-hint {
   @include label;
-  margin-right: 6px;
+  align-self: center;
+  margin-right: 14px;
   font-size: 10px;
 }
 
@@ -577,11 +576,16 @@ const TABS = [
 
   .group {
     flex: 1;
-    gap: 4px;
 
     &:empty {
       display: none;
     }
+  }
+
+  // beaucoup de rubriques (édition) : deux lignes de pictos
+  .sub {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 
   // Command : toute la place aux touches ; le bouton retour (CommandView) ramène à Monitor

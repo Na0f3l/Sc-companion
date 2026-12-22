@@ -186,10 +186,10 @@ function touchEnd(e: TouchEvent): void {
     <Teleport to="#sub-tabs">
       <button type="button" class="nav-tab back" aria-label="Back to Monitor" @click="settings.screen = 'monitor'"><CmdIcon name="back" /></button>
       <template v-if="gate !== 'off'">
-        <button v-for="p in tabs" :key="p.id" type="button" class="nav-tab page-tab" :class="{ on: page === p.id }" :aria-label="p.label" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id">
+        <button v-for="p in tabs" :key="p.id" type="button" class="nav-tab page-tab" :class="{ on: page === p.id, compact: tabs.length > 9 }" :title="p.label" :aria-label="p.label" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id">
           <CmdIcon :name="p.icon in ICONS ? (p.icon as IconName) : 'star'" /><span>{{ p.label }}</span>
         </button>
-        <button v-if="editing" type="button" class="nav-tab page-tab add" aria-label="Add a screen" title="Add a screen" @click="addPage"><CmdIcon name="plus" /><span>+ Add</span></button>
+        <button v-if="editing" type="button" class="nav-tab page-tab add compact" aria-label="Add a screen" title="Add a screen" @click="addPage"><CmdIcon name="plus" /><span>+ Add</span></button>
       </template>
     </Teleport>
 

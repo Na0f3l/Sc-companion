@@ -130,11 +130,36 @@ body {
 .pip { flex: none; width: 10px; height: 10px; border: 1px solid var(--cyan-dim); background: var(--off); }
 .pip.on { background: var(--cyan); border-color: var(--cyan); }
 .pip.busy { background: var(--amber); border-color: var(--amber); }
-// Onglets (App.vue et pages de CommandView) : biseautés comme le reste ; désactivés quand ils ne font qu'indiquer
+// Onglets (App.vue et pages de CommandView) : soudés en un seul bloc, biseauté en haut à gauche du premier et en haut à
+// droite du dernier ; désactivés quand ils ne font qu'indiquer
+@mixin tab-first {
+  --tl: 8px;
+  margin-left: 0;
+  &::before { content: ''; }
+}
 .nav-tab {
-  @include bevel(8px);
-  @include bevel-edges(8px);
+  --tl: 0px;
+  --tr: 0px;
+  clip-path: polygon(var(--tl) 0, calc(100% - var(--tr)) 0, 100% var(--tr), 100% 100%, 0 100%, 0 var(--tl));
   position: relative;
+  margin-left: -1px; // une seule bordure entre deux onglets
+
+  // trait des coins coupés, de la couleur de la bordure (voir bevel-edges)
+  &::before, &::after {
+    position: absolute;
+    top: -1px;
+    width: 8px * 1.4142;
+    border-top: 1px solid;
+    border-color: inherit;
+    pointer-events: none;
+  }
+  &::before { left: -1px; transform-origin: 0 0; transform: translateY(8px) rotate(-45deg); }
+  &::after { right: -1px; transform-origin: 100% 0; transform: translateY(8px) rotate(45deg); }
+  &:first-of-type { @include tab-first; }
+  &:last-of-type { --tr: 8px; &::after { content: ''; } }
+  &.on { z-index: 1; } // sa bordure passe devant celle du voisin
+  &:hover:not(:disabled), &:focus-visible { z-index: 2; }
+
   min-width: 110px;
   padding: 7px 16px;
   border: 1px solid var(--line);
@@ -158,9 +183,35 @@ body {
   &:disabled:not(.on) { opacity: 0.55; }
   &:focus-visible { outline: 2px solid var(--amber); outline-offset: -3px; }
 
-  // Command : retour et pictos des pages, sur téléphone seulement (CommandView)
-  svg.cmd-icon { display: none; }
+  // Command (CommandView) : retour sur téléphone seulement, le premier onglet visible est donc le suivant
   &.back { display: none; }
+  @media (min-width: 601px) and (min-height: 501px) {
+    &.back + .nav-tab { @include tab-first; }
+  }
+
+  // rubriques : largeur de leur nom, pour tenir sur la ligne ; si elles sont nombreuses (compact) ou l'écran étroit,
+  // en pictos, sauf celle qui est ouverte
+  svg.cmd-icon { display: none; width: 18px; flex: none; }
+  &.page-tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 31px;
+    padding: 4px 14px;
+    span { overflow: hidden; text-overflow: ellipsis; }
+  }
+  @mixin pictos {
+    svg.cmd-icon { display: block; }
+    &:not(.on) { flex-shrink: 0; padding: 4px 11px; }
+    &:not(.on) span { display: none; }
+  }
+  &.page-tab.compact { @include pictos; }
+  @media (max-width: 960px) {
+    &.page-tab { @include pictos; }
+  }
 
   @include phone {
     flex: 1 1 auto;
@@ -173,7 +224,10 @@ body {
     &.back, &.page-tab {
       display: grid;
       place-items: center;
+      flex: 1 1 auto;
+      min-width: 30px;
       min-height: 44px;
+      padding: 4px;
       svg.cmd-icon { display: block; width: 24px; }
       span { display: none; }
     }
