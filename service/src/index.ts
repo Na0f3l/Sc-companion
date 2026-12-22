@@ -13,31 +13,42 @@
 //       POST /sessions/<id>/save | /unsave  → la garder indéfiniment ou la rendre à la rotation (5 gardées)
 //       DELETE /sessions/<id>    → la supprimer (pas celle en cours)
 //       /data/…      → données des vaisseaux et leur mise à jour (shipdata.ts)
+//       GET /ships/top/<class_name> → vue de dessus du vaisseau (FleetYards, téléchargée au 1er usage, shiptop.ts)
 //       /uex/…       → prix de revente UEX Corp : instantané local, sa version, sa mise à jour (uex.ts)
 //       /craft/…     → blueprints de fabrication (Star Citizen Wiki) : instantané local, sa version, sa mise à jour (blueprints.ts)
 // WS    /ws          → { type: 'snapshot', data } à la connexion, puis { type: 'patch', set, del } à 5 Hz max
-//                    ← { type: 'config', leakRate?, leakDuration? } : réglages communs (config.ts), renvoyés en cfg.*
+//                    ← { type: 'config', leakRate?, leakDuration?, passphrase? } : réglages communs (config.ts), renvoyés en
+//                      cfg.* (passphrase : seulement cfg.passphrase_manual, jamais la valeur)
 //                    ← { type: 'gameDir', action: 'browse' | 'auto' } : dossier du jeu (fenêtre de choix sur le PC,
 //                      ou retour à la détection automatique), renvoyé en cfg.game_dir*
 //                    ← { type: 'grpcEnv', action: 'enable' } : allume la télémétrie du jeu (grpcenv.ts), renvoyé en svc.grpc_env
+//                    ← { type: 'commands', on } : autorise les commandes au jeu (accepté seulement depuis le PC), renvoyé en cfg.commands
+//                    ← { type: 'actions' } → { type: 'actions', actions: { nom: maintien possible } } : ce que le jeu accepte
+//                    ← { type: 'action', id, name, hold?, confirm? } → { type: 'action', id, status, message? } (actions.ts)
+//                    ← { type: 'actionState', name } : corrige l'état retenu d'une bascule (cmd.<action>), sans rien envoyer au jeu
+//                    ← { type: 'telemetry', action: 'reconnect' } : nouvel essai de connexion au jeu tout de suite
 import http from 'node:http'
 import os from 'node:os'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { diff, flatten, type Flat } from './flat.ts'
+import { prepareFrame } from './frame.ts'
 import { createReplaySource } from './sources/replay.ts'
 import { createLazyLiveSource } from './sources/lazy.ts'
 import type { Source } from './sources/source.ts'
 import { createSystemMonitor } from './system.ts'
 import { createGameLogReader } from './gamelog.ts'
-import { configFlat, setGameDir, updateConfig } from './config.ts'
+import { createCommands } from './actions.ts'
+import { config, configFlat, setCommands, setGameDir, updateConfig } from './config.ts'
+import { gameTelemetryOptions, passphraseSrc } from './passphrase.ts'
 import { createSessionRecorder } from './sessions.ts'
 import { gameDir, setForcedGameDir, setRunningGameDir } from './paths.ts'
 import { pickGameFile } from './picker.ts'
-import { TOKEN, allowed, checkAccess } from './access.ts'
+import { TOKEN, allowedWs, checkAccess, isLocal } from './access.ts'
 import { enableGrpcEnv, grpcEnvEnabled } from './grpcenv.ts'
 import { createTray, openUrl } from './tray.ts'
 import { hasInterface, serveStatic } from './static.ts'
 import { checkLatest, serveData } from './shipdata.ts'
+import { serveShipTop } from './shiptop.ts'
 import { checkLatest as checkMarket, serveUex } from './uex.ts'
 import { checkLatest as checkBlueprints, serveCraft } from './blueprints.ts'
 
@@ -70,11 +81,12 @@ const system = createSystemMonitor((s) => {
       : `SC Companion · Star Citizen ${(s.scMb / 1024).toFixed(1)} GB${sessions.current() ? ' · recording' : ''}`,
   )
   if (replay) return // captures rejouées : seulement avec un écran, comme avant
+  if (!gameRunning) commands.reset()
   if (gameRunning) source.start()
   else if (!clients.size) source.stop()
   if (!timer) { // pas d'écran : le diffuseur ne lit pas la télémétrie, on le fait ici
     const frame = source.latest()
-    if (frame) observe(flatten(frame))
+    if (frame) observe(prepareFrame(flatten(frame)))
   }
 }, () => gameLog.inGame()) // mémoire SC / système, CPU, GPU, fuite (écoutée seulement en partie, jeu stabilisé)
 const gameLog = createGameLogReader(gameDir, (e) => sessions.onEvent(e)) // mode de jeu, blessures, événements
@@ -105,13 +117,14 @@ function observe(fl: Flat): void {
   }
 }
 const clients = new Set<WebSocket>()
+const commands = createCommands(source, () => config.commands) // panneau Command
 
 function tick(): void {
   // Télémétrie du jeu (absente si le jeu ne tourne pas) + mesures système, dans le même état à plat.
   const frame = source.latest()
   if (frame !== lastFrame) { // même trame qu'au tick précédent : pas besoin de la remettre à plat
     lastFrame = frame
-    frameFlat = frame ? flatten(frame) : {}
+    frameFlat = frame ? prepareFrame(flatten(frame)) : {} // sans header.*, contrat suivi complété (frame.ts)
   }
   // Blessures : le log ne note pas la guérison. Une blessure baisse la santé max (ex. 95,16 au lieu de 100) ;
   // quand la santé max revient à 100, on considère que tout est soigné.
@@ -121,8 +134,18 @@ function tick(): void {
   const live = sessions.current()
   // état du flux de télémétrie (live, game not found, stream ended…) : distinguer « chargement » et « jeu sans télémétrie »
   // + variable GRPC_CLIENT_SERVER_ENABLED présente sur le PC (grpcenv.ts)
-  const tele = { 'svc.telemetry': source.status?.() ?? source.name, 'svc.grpc_env': grpcEnvEnabled() }
-  const next = { ...frameFlat, ...system.flat(), ...gameLog.flat(), ...configFlat(), ...tele, ...(live ? { 'session.live': live } : {}) }
+  // + provenance de la passphrase envoyée au jeu (passphrase.ts ; la valeur n'est jamais diffusée)
+  // + options Game Telemetry / Debug Info du profil du jeu (5.0+ ; absentes pour un jeu 4.x)
+  const opts = gameTelemetryOptions(gameDir())
+  const tele = {
+    'svc.telemetry': source.status?.() ?? source.name,
+    'svc.grpc_env': grpcEnvEnabled(),
+    'svc.passphrase': passphraseSrc(),
+    ...(opts
+      ? { 'svc.game_option': opts.enabled, 'svc.game_actions': opts.actions, 'svc.game_debug': opts.debug, 'svc.game_local': opts.local }
+      : {}),
+  }
+  const next = { ...frameFlat, ...system.flat(), ...gameLog.flat(), ...configFlat(), ...commands.flat(), ...tele, ...(live ? { 'session.live': live } : {}) }
   const patch = diff(state, next)
   state = next
   if (!patch) return
@@ -214,22 +237,32 @@ const server = http.createServer((req, res) => {
   if (serveUex(req, res)) return // prix UEX Corp (minage, commerce)
   if (serveCraft(req, res)) return // blueprints de fabrication (onglet Craft)
   if (serveData(req, res)) return // données vaisseaux (avant l'interface : la copie à jour est prioritaire)
+  if (serveShipTop(req, res)) return // vue de dessus du vaisseau (module boucliers)
   if (serveStatic(req, res)) return // interface compilée
   res.writeHead(404).end()
 })
 
-const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, verifyClient: ({ req }: { req: http.IncomingMessage }) => allowed(req) }) // compression inutile en local : du CPU pour rien
+const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, verifyClient: ({ req }: { req: http.IncomingMessage }) => allowedWs(req) }) // compression inutile en local : du CPU pour rien
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  const local = isLocal(req)
+  const reply = (msg: object): void => void (ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg)))
   clients.add(ws)
   if (clients.size === 1) onFirstClient()
   ws.send(JSON.stringify({ type: 'snapshot', source: source.name, data: state }))
   ws.on('message', (raw) => {
     try {
-      const msg = JSON.parse(String(raw)) as { type?: string; action?: string }
-      if (msg.type === 'config') updateConfig(msg as Record<string, unknown>) // diffusé à tous au tick suivant
+      const msg = JSON.parse(String(raw)) as { type?: string; action?: string; on?: boolean; id?: number; name?: string; hold?: number; confirm?: boolean }
+      if (msg.type === 'config') {
+        updateConfig(msg as Record<string, unknown>) // diffusé à tous au tick suivant
+        if ('passphrase' in msg) source.reconnect?.() // passphrase saisie : essai tout de suite, pas dans 5 s
+      } else if (msg.type === 'telemetry' && msg.action === 'reconnect') source.reconnect?.()
       else if (msg.type === 'gameDir' && msg.action === 'auto') setGameDir('')
       else if (msg.type === 'gameDir' && msg.action === 'browse') void pickGameFile(gameDir()).then((p) => p && setGameDir(p))
+      else if (msg.type === 'action') void commands.run(msg.name, msg.hold, msg.confirm).then((r) => reply({ type: 'action', id: msg.id, ...r }))
+      else if (msg.type === 'actionState') commands.flip(msg.name)
+      else if (msg.type === 'actions') void commands.list().then((actions) => reply({ type: 'actions', actions }))
+      else if (msg.type === 'commands' && local) setCommands(msg.on === true)
       else if (msg.type === 'grpcEnv' && msg.action === 'enable') enableGrpcEnv()
     } catch {
       /* message illisible : ignoré */

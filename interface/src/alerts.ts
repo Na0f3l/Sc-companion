@@ -14,7 +14,7 @@ import { ACT, FLI, VEH, annunciator, annunciatorFlashing, bool, has, num, str } 
 import { type SoundKind, playAlert } from './sound'
 import { type AlertGroup, alertEnabled, alertSoundEnabled, componentAlertEnabled, settings } from './settings'
 import { flash, hitRecently } from './hit'
-import { calmFlight, crash, gearDown, skim } from './crash'
+import { crash, gearDown } from './crash'
 
 export type AlertLevel = 'critical' | 'warning' | 'info'
 
@@ -111,10 +111,10 @@ function above(key: string, on: () => number, margin: number, scale = 1): () => 
  * Collision : voyant PROX du vaisseau au rouge, sauf en manœuvre de décollage / atterrissage :
  * train sorti, ou vitesse sous `minSpeed` (le voyant s'allume normalement près des hangars et des pads).
  */
-// Vol bas et lent dans l'atmosphère (sous 300 m/s, crash.ts) : le voyant s'allume sans cesse près du relief,
-// pas d'alerte (rase-mottes, minage). Dans l'espace, le seuil de 60 m/s reste (stations, vaisseaux).
+// Seule alerte près du sol depuis le 2026-12-04 (altitude radar non fiable, voir crash.ts) : plus de filtre
+// « vol calme » (il dépendait du radar). Orange = voyant jaune, rouge = voyant rouge.
 const proximity = (level: 'minor' | 'major', minSpeed: number) =>
-  annunciator('prox') === level && !gearDown() && num(`${FLI}speed`) >= minSpeed && !calmFlight()
+  annunciator('prox') === level && !gearDown() && num(`${FLI}speed`) >= minSpeed
 // PROX (COLL dans le jeu) rouge (dès 60 m/s, train rentré) : « Collision imminent » (rouge)
 // (choix de l'utilisateur, 2026-11-25). PROX orange, mêmes conditions : « Collision risk » (orange), préavis
 // demandé par l'utilisateur (2026-11-27). Un posé (train sorti, moins de 60 m/s, posé) reste silencieux.
@@ -129,12 +129,11 @@ const proxQuiet = (red = false) => bool(`${VEH}flight.state.is_landed`) || (red 
 //  - info     : bonne nouvelle, verte, brève, sans clignotement (ponctuelles, via pushAlert)
 // L'ordre fixe la priorité quand plusieurs alertes arrivent ensemble.
 const RULES: AlertRule[] = [
-  // Crash au sol : distance d'arrêt du vaisseau contre hauteur au-dessus du sol (voir crash.ts)
+  // Descente rapide vers le sol, au-dessus de 400 m seulement (voir crash.ts)
   { id: 'crash', group: 'crash', level: 'critical', message: 'Crash imminent', active: () => crash.value === 'crash', repeatMs: 3000 },
   { id: 'collision', group: 'collision', level: 'critical', message: 'Collision imminent', active: () => proximity('major', OBSTACLE_MIN_SPEED) && !proxQuiet(true) },
   { id: 'collision-risk', group: 'collision', level: 'warning', message: 'Collision risk', active: () => proximity('minor', OBSTACLE_MIN_SPEED) && !proxQuiet() },
   { id: 'sink', group: 'crash', level: 'warning', message: 'Descent too fast', active: () => crash.value === 'sink', repeatMs: 6000 },
-  { id: 'skim', group: 'crash', level: 'warning', message: 'Pull up', active: () => skim.value, repeatMs: 3000 },
   { id: 'health', group: 'health', level: 'critical', message: 'Critical health', active: lowVital('health') },
   { id: 'thirst', group: 'thirst', level: 'warning', message: 'Dehydrated', active: lowVital('thirst') },
   { id: 'hunger', group: 'hunger', level: 'warning', message: 'Starving', active: lowVital('hunger') },

@@ -27,7 +27,7 @@ const DEV = import.meta.env.DEV
 .mfd {
   min-width: 0;
   padding: 1px;
-  background: var(--line);
+  background: var(--edge, var(--line)); // --edge : jaune quand on est verrouillé au radar (base.scss)
   @include bevel;
 }
 

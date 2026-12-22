@@ -13,9 +13,13 @@ export interface Config {
   leakRate: number // Mo/s : croissance de la mémoire du jeu (pente sur 15 s) considérée comme anormale
   leakDuration: number // s : durée pendant laquelle elle doit durer pour parler de fuite
   gameDir: string // dossier du jeu choisi dans le menu ; '' = détection automatique (paths.ts)
+  commands: boolean // panneau Command : autorise l'envoi de commandes au jeu (actions.ts)
+  passphrase: string // passphrase de télémétrie collée dans le menu ; '' = celle du profil du jeu (passphrase.ts)
 }
 
-export const DEFAULTS: Config = { leakRate: 100, leakDuration: 45, gameDir: '' }
+export const DEFAULTS: Config = { leakRate: 100, leakDuration: 45, gameDir: '', commands: false, passphrase: '' }
+// passphrase de télémétrie, règle du jeu : 128 caractères ASCII imprimables au plus, sans espace aux bouts
+export const PASSPHRASE_RE = /^[\x21-\x7e]([\x20-\x7e]{0,126}[\x21-\x7e])?$/
 // bornes acceptées (un écran ne peut pas envoyer n'importe quoi)
 const LIMITS: Record<NumKey, [number, number]> = { leakRate: [20, 1000], leakDuration: [10, 600] }
 
@@ -30,6 +34,8 @@ function load(): Config {
       if (Number.isFinite(v)) out[k] = clamp(k, v)
     }
     if (typeof saved.gameDir === 'string') out.gameDir = saved.gameDir
+    out.commands = saved.commands === true
+    if (typeof saved.passphrase === 'string' && PASSPHRASE_RE.test(saved.passphrase)) out.passphrase = saved.passphrase
   } catch {
     /* pas encore de réglages */
   }
@@ -68,7 +74,22 @@ export function updateConfig(patch: Record<string, unknown>): void {
       changed = true
     }
   }
+  // passphrase de télémétrie : '' = revenir à celle du profil du jeu ; refusée si le jeu ne l'accepterait pas
+  const pass = patch.passphrase
+  if (typeof pass === 'string' && (pass === '' || PASSPHRASE_RE.test(pass)) && pass !== config.passphrase) {
+    config.passphrase = pass
+    changed = true
+    console.log(pass ? 'Telemetry passphrase set from the menu' : 'Telemetry passphrase: from the game profile')
+  }
   if (changed) save()
+}
+
+/** Autorise ou coupe les commandes envoyées au jeu (panneau Command). */
+export function setCommands(on: boolean): void {
+  if (config.commands === on) return
+  config.commands = on
+  console.log(on ? 'Commands to the game: enabled' : 'Commands to the game: disabled')
+  save()
 }
 
 /** Dossier du jeu choisi (exe, Game.log ou dossier), ou '' pour revenir à la détection automatique. */
@@ -89,9 +110,11 @@ export function configFlat(): Flat {
   return {
     'cfg.leak_rate': config.leakRate,
     'cfg.leak_duration': config.leakDuration,
+    'cfg.commands': config.commands,
     'cfg.game_dir': dir,
     'cfg.game_dir_src': src,
     'cfg.game_dir_ok': checked.ok,
     'cfg.game_dir_picking': picking(),
+    'cfg.passphrase_manual': config.passphrase !== '', // la valeur elle-même n'est jamais envoyée aux écrans
   }
 }

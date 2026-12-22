@@ -21,7 +21,7 @@
 
 SC Companion turns a second monitor, a tablet or your phone into an extra cockpit display for Star Citizen. Flight data, fuel, warning lights, your character's vitals and injuries, all live, all in one place. When something goes wrong, it tells you, loud and clear, with a different sound for each kind of trouble. And every session you play is saved, so you can look back at what happened, what you earned, and what the game did to your RAM.
 
-It only reads. It never touches the game, its files or its memory, and your data stays on your PC.
+It never touches the game's files or its memory, and your data stays on your PC. By default it only reads. The optional Command panel can press a few buttons for you (lights, landing gear, helmet, emotes…) through the game's official telemetry interface: it's off until you turn it on, and nothing is sent unless you tap a button.
 
 ![SC Companion ship screen](docs/ship.png)
 
@@ -70,7 +70,7 @@ You can't watch your HUD all the time, and you don't have to. When something hap
 
 | | Alerts |
 | --- | --- |
-| **Flight** | Crash imminent · Descent too fast · Pull up · Collision imminent · Collision risk |
+| **Flight** | Crash imminent · Descent too fast · Collision imminent · Collision risk |
 | **Threats** | Radar lock · Radar unlocked · Missile lock · Missile incoming |
 | **Ship damage** | Power plant, thrusters, weapons, coolers or shields damaged / critical · Hit flash |
 | **Survival** | Critical health · Dehydrated · Starving · Body temperature too high / too low |

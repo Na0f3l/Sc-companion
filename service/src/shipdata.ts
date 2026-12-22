@@ -5,7 +5,10 @@
 // Sources :
 //  - API du Star Citizen Wiki (https://api.star-citizen.wiki) : nom, constructeur, vitesses, rotations, carburant,
 //    fiche. Valeurs tirées des fichiers du jeu ;
-//  - SPViewer (https://www.spviewer.eu), données communautaires : accélérations en G mesurées en jeu.
+//  - SPViewer (https://www.spviewer.eu), données communautaires : accélérations en G mesurées en jeu ;
+//  - FleetYards (https://fleetyards.net) : seulement l'index identifiant de jeu → fiche (scIdentifier = class_name
+//    en minuscules), rangé dans ships-info.json (« fleetyards »). Les images ne sont jamais livrées : la vue de
+//    dessus est téléchargée sur le PC du joueur au premier usage (shiptop.ts).
 //
 // Deux emplacements :
 //  - interface/public/data : copie livrée avec l'interface (et le mode démo), régénérée par `npm run ships` ici ;
@@ -21,6 +24,7 @@ import { DATA_DIR } from './paths.ts'
 const WIKI = 'https://api.star-citizen.wiki/api/vehicles'
 const WIKI_VERSIONS = 'https://api.star-citizen.wiki/api/game-versions'
 const SPV = 'https://api.spviewer.eu/spvapi/data/community/public/vehicles'
+const FLEETYARDS = 'https://api.fleetyards.net/v1/models'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_DIR = path.resolve(HERE, '../../interface/public/data')
@@ -94,7 +98,7 @@ export interface ShipDetail {
 }
 
 async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) })
+  const res = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'SC-Companion' }, signal: AbortSignal.timeout(30000) })
   if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`)
   return (await res.json()) as T
 }
@@ -163,6 +167,22 @@ export async function generate(log: (msg: string) => void = () => {}) {
     withG++
   }
 
+  // FleetYards : index seul (identifiant de jeu en minuscules → slug). Pages de 48 (~2 Mo chacune) pour borner
+  // la mémoire pendant la mise à jour. Facultatif : en cas d'échec, le reste des données est quand même écrit.
+  const fleetyards: Record<string, string> = {}
+  try {
+    for (let page = 1; ; page++) {
+      const j = await getJson<{ items: { slug: string; scIdentifier?: string | null }[]; meta: { pagination: { totalPages: number } } }>(
+        `${FLEETYARDS}?perPage=48&page=${page}`,
+      )
+      for (const m of j.items) if (m.scIdentifier) fleetyards[m.scIdentifier.toLowerCase()] = m.slug
+      log(`fleetyards page ${page}/${j.meta.pagination.totalPages}`)
+      if (page >= j.meta.pagination.totalPages) break
+    }
+  } catch (e) {
+    log(`FleetYards skipped: ${e instanceof Error ? e.message : e}`)
+  }
+
   const generated = new Date().toISOString().slice(0, 10)
   const version = wiki[0]?.version ?? null
   const sorted = sortKeys(ships)
@@ -175,7 +195,7 @@ export async function generate(log: (msg: string) => void = () => {}) {
       sources: ['Star Citizen Wiki API (api.star-citizen.wiki)', 'SPViewer community data (spviewer.eu)'],
       ships: sorted,
     },
-    'ships-info.json': { generated, version, ships: sortKeys(details) },
+    'ships-info.json': { generated, version, ships: sortKeys(details), fleetyards: sortKeys(fleetyards) },
   }
 }
 
@@ -214,6 +234,12 @@ function pickDir(): { dir: string; version: string | null } {
 let served = pickDir()
 const dataDir = () => served.dir
 
+/** Dossiers où chercher ships-info.json, le servi d'abord (shiptop.ts : index FleetYards). */
+export const infoDirs = (): string[] => [...new Set([served.dir, USER_DIR, BUILT_DIR, DEFAULT_DIR])]
+/** Change après chaque mise à jour des données : shiptop.ts relit alors son index. */
+let stamp = 0
+export const dataStamp = (): number => stamp
+
 // ---- État et mise à jour, pour l'interface ----
 const status = { version: served.version, latest: null as string | null, updating: false, error: null as string | null }
 
@@ -237,6 +263,7 @@ export function update(): Promise<void> {
     try {
       write(USER_DIR, await generate((m) => console.log(`Ship data: ${m}`)))
       served = pickDir()
+      stamp++
       status.version = served.version
     } catch (e) {
       status.error = e instanceof Error ? e.message : String(e)

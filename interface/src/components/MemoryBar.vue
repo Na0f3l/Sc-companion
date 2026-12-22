@@ -12,6 +12,37 @@ import { canFullscreen, fullscreen, toggleFullscreen } from '@/wakelock'
 
 const open = ref(false)
 
+// Performances du jeu (game.debug) : seulement avec l'option Game Telemetry Debug Info. Seuils indicatifs :
+// FPS client < 30 / < 20 ; FPS serveur < 10 / < 5 (le serveur vise 30) ; ping > 100 / > 200 ms.
+const G = 'game.debug.'
+const perf = computed(() => has(G + 'fps'))
+const fpsTone = computed(() => (num(G + 'fps') < 20 ? 'crit' : num(G + 'fps') < 30 ? 'warn' : ''))
+const srvTone = computed(() => (num(G + 'server.fps') < 5 ? 'crit' : num(G + 'server.fps') < 10 ? 'warn' : ''))
+const pingTone = computed(() => (num(G + 'network.ping_ms') > 200 ? 'crit' : num(G + 'network.ping_ms') > 100 ? 'warn' : ''))
+// Serveur : le jeu n'envoie que l'identifiant brut du shard (shard_name vide en capture, 2026-12-19), du type
+// pub_euw1b_13459838_070 : environnement, région AWS (euw1 = EU West…), numéro. On en tire la région lisible.
+const REGIONS: Record<string, [string, string]> = {
+  use: ['US East', 'US-E'],
+  usw: ['US West', 'US-W'],
+  euw: ['EU West', 'EU-W'],
+  euc: ['EU Central', 'EU-C'],
+  eun: ['EU North', 'EU-N'],
+  apse: ['Asia Pacific', 'AP'],
+  apne: ['Asia Pacific', 'AP'],
+}
+const shard = computed(() => {
+  const id = str(G + 'shard_id')
+  const m = /^([a-z]+)_([a-z]+)\d/.exec(id)
+  const reg = m ? REGIONS[m[2]!] : undefined
+  const env = m && m[1] !== 'pub' ? m[1]!.toUpperCase() + ' ' : '' // PTU, EPTU… ; live (pub) sans mention
+  return { name: str(G + 'shard_name') || (reg ? env + reg[0] : ''), short: reg ? env + reg[1] : '', id }
+})
+const ms = (k: string) => `${num(k).toFixed(1)} ms`
+function kbps(k: string): string {
+  const b = num(k)
+  return b >= 1e6 ? `${(b / 1e6).toFixed(1)} Mb/s` : `${Math.round(b / 1000)} kb/s`
+}
+
 const running = computed(() => has('sc.private_mb'))
 const scGb = computed(() => num('sc.private_mb') / 1024)
 const delta = computed(() => num('sc.delta5_mb'))
@@ -119,6 +150,28 @@ const fmtRate = (mbs: number) => `${mbs >= 0 ? '+' : '−'}${Math.round(Math.abs
         <p v-if="leak === 'leak' || leak === 'recovering'" class="aside">Grown {{ fmtDelta(num('sc.leak_growth_mb')) }} since the leak started</p>
       </section>
 
+      <!-- performances du jeu (game.debug, 5.0+ : option Game Telemetry Debug Info, rafraîchi 1 fois/s par le jeu) -->
+      <section v-if="perf" class="blk">
+        <h3>Game performance <span class="now" :class="fpsTone">{{ Math.round(num(G + 'fps')) }} FPS</span></h3>
+        <p class="why">Measured by the game. Low server FPS means the shard is struggling: lag and desync that your PC cannot fix.</p>
+        <div class="perf">
+          <span class="k">Frame</span><span>{{ ms(G + 'frame_time_ms') }}</span>
+          <span class="k">Main thread</span><span>{{ ms(G + 'main_thread_ms') }}</span>
+          <span class="k">Render</span><span>{{ ms(G + 'render_thread_ms') }}</span>
+          <span class="k">GPU</span><span>{{ ms(G + 'gpu_ms') }}</span>
+          <span class="k">VRAM</span><span>{{ gb(num(G + 'vram.used_mb') / 1024) }} / {{ gb(num(G + 'vram.budget_mb') / 1024) }} GB</span>
+          <template v-if="has(G + 'network.ping_ms')">
+            <span class="k">Ping</span><span :class="pingTone">{{ Math.round(num(G + 'network.ping_ms')) }} ms<template v-if="num(G + 'network.packet_loss_percent') > 0"> · {{ num(G + 'network.packet_loss_percent').toFixed(1) }} % loss</template></span>
+            <span class="k">Traffic</span><span>↓ {{ kbps(G + 'network.bits_per_second_in') }} · ↑ {{ kbps(G + 'network.bits_per_second_out') }}</span>
+          </template>
+          <template v-if="has(G + 'server.fps')">
+            <span class="k">Server FPS</span><span :class="srvTone">{{ num(G + 'server.fps').toFixed(1) }}</span>
+            <span class="k">Server frame</span><span>{{ ms(G + 'server.min_frame_time_ms') }} → {{ ms(G + 'server.max_frame_time_ms') }}<template v-if="num(G + 'server.hitch_count') > 0"> · {{ num(G + 'server.hitch_count') }} hitch</template></span>
+          </template>
+        </div>
+        <p v-if="shard.id || shard.name" class="aside">Server {{ shard.name }}<template v-if="shard.name && shard.id"> · </template>{{ shard.id }}</p>
+      </section>
+
       <button type="button" class="reset" :disabled="isDefault" @click="resetRam">Reset defaults</button>
     </div>
 
@@ -131,8 +184,18 @@ const fmtRate = (mbs: number) => `${mbs >= 0 ? '+' : '−'}${Math.round(Math.abs
 
       <RamTimeline class="timeline" :value="running ? scGb : null" :color="tone === 'crit' ? 'var(--red)' : tone === 'warn' ? 'var(--amber)' : 'var(--cyan)'" />
 
+      <!-- état de la mémoire, collé à la courbe -->
+      <span class="state">{{ running ? LEAK_LABEL[leak] ?? '' : 'GAME OFF' }}</span>
+
+      <!-- jeu et serveur (game.debug), séparés des mesures mémoire / système : FPS et serveur en haut, réseau dessous -->
+      <div v-if="perf" class="game">
+        <span :class="fpsTone">FPS <b>{{ Math.round(num(G + 'fps')) }}</b></span>
+        <span v-if="has(G + 'server.fps')" :class="srvTone">SRV <b>{{ Math.round(num(G + 'server.fps')) }}</b></span>
+        <span v-if="has(G + 'network.ping_ms')" :class="pingTone">PING <b>{{ Math.round(num(G + 'network.ping_ms')) }}</b></span>
+        <span v-if="shard.short" :title="shard.id">{{ shard.short }}</span>
+      </div>
+
       <div class="side">
-        <span class="state">{{ running ? LEAK_LABEL[leak] ?? '' : 'GAME OFF' }}</span>
         <button type="button" class="arrow" :aria-expanded="open" aria-label="Details" @click="open = !open">{{ open ? '▾' : '▴' }}</button>
         <!-- plein écran, comme sur un lecteur vidéo : 4 coins vers l'extérieur (vers l'intérieur pour sortir) -->
         <button
@@ -183,7 +246,7 @@ const fmtRate = (mbs: number) => `${mbs >= 0 ? '+' : '−'}${Math.round(Math.abs
 // Bande de 50 px : ligne principale (valeur, courbe, état) + ligne fine : CPU / GPU à gauche, repères sous la courbe
 .band {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   grid-template-rows: 32px 16px;
   align-items: center;
   column-gap: 14px;
@@ -246,7 +309,40 @@ const fmtRate = (mbs: number) => `${mbs >= 0 ? '+' : '−'}${Math.round(Math.abs
   align-self: stretch;
 }
 
+// colonne jeu / serveur : 2 × 2 sur les deux lignes de la bande, trait vertical pour la détacher de la courbe
+.game {
+  @include numeric;
+  grid-row: 1 / 3;
+  grid-column: 4;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: center;
+  gap: 1px 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+
+  b {
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .warn b {
+    color: var(--amber);
+  }
+
+  .crit b {
+    color: var(--red);
+  }
+}
+
 .side {
+  grid-row: 1 / 3;
+  grid-column: 5;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -254,6 +350,8 @@ const fmtRate = (mbs: number) => `${mbs >= 0 ? '+' : '−'}${Math.round(Math.abs
 
 .state {
   @include numeric;
+  grid-row: 1 / 3;
+  grid-column: 3;
   color: var(--c);
   font-size: 11px;
   font-weight: 600;
@@ -335,6 +433,19 @@ const fmtRate = (mbs: number) => `${mbs >= 0 ? '+' : '−'}${Math.round(Math.abs
 
   p {
     margin: 0;
+  }
+}
+
+// performances du jeu : libellé / valeur sur deux colonnes, deux paires par ligne si la place le permet
+.perf {
+  @include numeric;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, max-content) minmax(110px, 1fr));
+  gap: 3px 10px;
+  font-size: 12px;
+
+  .k {
+    color: var(--muted);
   }
 }
 

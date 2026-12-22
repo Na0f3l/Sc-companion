@@ -2,15 +2,16 @@
 //
 // Sources surveillées (une seule suffit) :
 //  - personnage : la santé baisse d'au moins 0,5 point ;
-//  - vaisseau   : le voyant HIT s'allume, s'aggrave, ou change d'état allumé (fixe ↔ clignotant) ;
-//                 c'est le voyant du jeu qui s'allume quand le vaisseau est attaqué, boucliers compris ;
-//  - vaisseau   : le niveau de bouclier ou la santé de coque baisse (prévus par le schéma mais
-//                 jamais envoyés en LIVE 4.10 : prêt si le jeu se met à les envoyer).
+//  - vaisseau   : la coque (vehicle.state.health, 0 → 1) baisse ;
+//  - vaisseau   : le bouclier (shields.level, 0 → 1) baisse en SCM, générateurs allumés. En NAV les boucliers
+//                 se vident d'eux-mêmes, ce n'est pas un impact (même règle que ShipShields.vue).
+// Plus de flash sur le voyant HIT : il arrive en retard et se rallume sans coup reçu (relevé en jeu le 2026-12-21).
+// Il sert encore, avec les baisses ci-dessus, à confirmer les alertes de composants endommagés (hitRecently).
 //
 // Le flash pose un attribut data-hit sur <html> ; les couleurs sont dans styles/base.scss.
 // Sous un feu nourri, au plus un flash toutes les 0,3 s pour qu'il reste visible.
 import { watch } from 'vue'
-import { ACT, VEH, has, num, str } from './telemetry'
+import { ACT, VEH, annunciator, bool, has, num, str } from './telemetry'
 import { alertEnabled } from './settings'
 
 const FLASH_MS = 200
@@ -73,45 +74,53 @@ function onHit(): void {
   if (alertEnabled('hit')) flash()
 }
 
-// Valeur numérique qui baisse d'au moins `min` → flash. Absente = rien (le jeu ne l'envoie pas,
-// ou on change de contexte : pas de faux flash en sortant d'un vaisseau ou au chargement).
-function onDrop(key: string, min: number): void {
+// Valeur numérique qui baisse d'au moins `min` → flash, si `when()` le permet. Absente = rien (le jeu ne
+// l'envoie pas, ou on change de contexte : pas de faux flash en sortant d'un vaisseau ou au chargement).
+function onDrop(key: string, min: number, when: () => boolean = () => true): void {
   watch(
     () => (has(key) ? num(key) : null),
     (now, before) => {
-      if (now !== null && before !== null && before !== undefined && before - now >= min) onHit()
+      if (now !== null && before !== null && before !== undefined && before - now >= min && when()) onHit()
     },
   )
 }
 
-onDrop(`${ACT}vitals.health.current`, 0.5)
-onDrop(`${VEH}shields.level`, 0.5)
-onDrop(`${VEH}health`, 0.5)
-
-// Voyant HIT : un flash à chaque nouveau changement « allumé », pas seulement quand il s'aggrave.
-// Sous des tirs répétés, le voyant peut rester au même niveau en passant de fixe à clignotant
-// (ou l'inverse) : chacun de ces changements compte comme un nouveau coup. Seule une baisse
-// de niveau (le voyant qui se calme) ne déclenche rien.
-//
-// Relevé en test réel (capture du 2026-11-24, tirs d'un autre joueur) : à chaque coup, HIT passe de
-// NOMINAL à MAJOR_FLASHING, puis revient seul à NOMINAL ~1,3 s après le dernier coup. Les coups reçus
-// pendant qu'il est allumé ne changent rien dans les données (il reste MAJOR_FLASHING, 3 s pour une rafale).
-// D'où la relance : tant que HIT reste allumé, un flash toutes les 1,5 s (un coup isolé = 1 flash,
-// une rafale qui le tient 3 s = 3 flashs). La minuterie ne tourne que pendant que le voyant est allumé.
-const rank = (s = '') => (s.includes('MAJOR') ? 2 : s.includes('MINOR') ? 1 : 0)
-const HIT_REPEAT_MS = 1500
-let hitTimer: ReturnType<typeof setInterval> | undefined
+// SCM depuis au moins 1 s, générateurs de bouclier allumés depuis au moins 3 s : un passage en NAV, une coupure
+// ou un rallumage des boucliers font varier le niveau sans aucun coup reçu. master_mode s'il est envoyé, sinon
+// le voyant du drive quantique (éteint en SCM), comme l'écran Flight.
+const SCM_SETTLE_MS = 1000
+const SHIELD_SETTLE_MS = 3000
+let scmSince = 0
+let shieldsSince = 0
 watch(
-  () => str(`${VEH}annunciators.hit`),
-  (now, before) => {
-    const r = rank(now)
-    const rb = rank(before)
-    if (r > rb || (r > 0 && r === rb && now !== before)) onHit()
-    if (r > 0 && !hitTimer) hitTimer = setInterval(onHit, HIT_REPEAT_MS)
-    else if (r === 0 && hitTimer) {
-      lastHit = performance.now() // le voyant s'éteint ~1,3 s après le dernier coup : la fenêtre part d'ici
-      clearInterval(hitTimer)
-      hitTimer = undefined
-    }
+  () => {
+    const m = str(`${VEH}master_mode.mode`)
+    return m ? m.endsWith('SCM') : has(`${VEH}annunciators.qdrv`) && annunciator('qdrv') === 'off'
+  },
+  (scm) => (scmSince = scm ? performance.now() : 0),
+  { immediate: true },
+)
+watch(
+  () => bool(`${VEH}power.shield_generators`),
+  (on) => (shieldsSince = on ? performance.now() : 0),
+  { immediate: true },
+)
+const shieldHitPossible = () => {
+  const now = performance.now()
+  return !!scmSince && now - scmSince >= SCM_SETTLE_MS && !!shieldsSince && now - shieldsSince >= SHIELD_SETTLE_MS
+}
+
+onDrop(`${ACT}vitals.health.current`, 0.5) // santé du personnage : 0 → 100
+// vaisseau : 0 → 1. Un coup d'Arrow ≈ -3,3 % de bouclier (capture du 2026-12-19) ; la coque bouge moins par
+// coup : tout recul au-delà du bruit de calcul compte
+onDrop(`${VEH}shields.level`, 0.005, shieldHitPossible)
+onDrop(`${VEH}health`, 0.001)
+
+// Voyant HIT : plus de flash (en retard, faux allumages), mais encore une preuve de coup pour hitRecently
+const rank = (s = '') => (s.includes('MAJOR') ? 2 : s.includes('MINOR') ? 1 : 0)
+watch(
+  () => rank(str(`${VEH}annunciators.hit`)),
+  (r, before) => {
+    if (r === 0 && before > 0) lastHit = performance.now() // il s'éteint après le dernier coup : la fenêtre part d'ici
   },
 )

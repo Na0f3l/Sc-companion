@@ -22,6 +22,8 @@ import DataUpdate from './components/DataUpdate.vue'
 import MobileConnect from './components/MobileConnect.vue'
 import { shipName } from './ships'
 // Mining Signature Finder : chargé seulement à la première ouverture (composant + données)
+// Command (boutons qui commandent le jeu) : chargé seulement à la première ouverture
+const CommandView = defineAsyncComponent(() => import('./views/CommandView.vue'))
 const MiningPanel = defineAsyncComponent(() => import('./components/MiningPanel.vue'))
 
 // Toujours connecté au service (sans service, simples tentatives de reconnexion). ?demo dans l'adresse ouvre la
@@ -31,6 +33,9 @@ const MiningPanel = defineAsyncComponent(() => import('./components/MiningPanel.
 onMounted(() => {
   connect()
   const q = new URLSearchParams(location.search)
+  // ?command : téléphone dédié aux commandes (favori)
+  if (q.has('command')) settings.screen = 'command'
+  else if (q.has('demo')) settings.screen = 'monitor'
   if (q.has('demo')) showDemo('ship')
   if (q.has('sessions')) openSessions()
   if (q.has('mobile')) void mobile.value?.open()
@@ -44,14 +49,11 @@ watchEffect(() => {
   document.documentElement.dataset.alert = alertLevel.value ?? ''
 })
 
-// Mode de jeu (lu dans le Game.log par le service) : pu, ac ou menu. En AC, l'interface passe au rouge.
+// Mode de jeu (lu dans le Game.log par le service) : pu, ac ou menu. Même interface partout, seul le badge change.
 const gameMode = computed(() => str('game.mode'))
 const MODE_LABEL: Record<string, string> = { pu: 'PU', ac: 'Arena Commander', menu: 'Menu' }
-watchEffect(() => {
-  document.documentElement.dataset.mode = gameMode.value
-})
 
-// Verrouillé au radar (voyant RADR orange ou rouge) : interface en jaune tant que le verrou dure
+// Verrouillé au radar (voyant RADR orange ou rouge) : contour des modules en jaune tant que le verrou dure
 watchEffect(() => {
   const r = annunciator('radr')
   document.documentElement.toggleAttribute('data-lock', r === 'minor' || r === 'major')
@@ -112,6 +114,12 @@ const shipSearch = (view: string) => view === 'ship' && !tabsLive.value
 // raccourci Mobile connect dans l'en-tête (aussi dans le menu) ; seulement sur le PC (localhost)
 const mobile = ref<InstanceType<typeof MobileConnect>>()
 
+const command = computed(() => settings.screen === 'command')
+const PANELS = [
+  { key: 'monitor', label: 'Monitor' },
+  { key: 'command', label: 'Command' },
+] as const
+
 const TABS = [
   { view: 'foot', ctx: 'pied', label: 'Player' },
   { view: 'ship', ctx: 'vol', label: 'Ship' },
@@ -119,7 +127,7 @@ const TABS = [
 </script>
 
 <template>
-  <main class="page">
+  <main class="page" :class="{ 'in-command': command }">
     <header class="top">
       <div class="brand">SC COMPANION</div>
       <div ref="ctxEl" class="ctx" :class="{ info: gameCtx === 'vol' }" aria-live="polite">
@@ -195,32 +203,52 @@ const TABS = [
     <AlertOverlay />
     <MemoryBar />
 
-    <!-- Onglets : en direct, ils suivent le jeu ; aux commandes, Player montre l'état du personnage ; en démo, on choisit -->
-    <nav v-if="!idle" class="tabs" aria-label="Screens">
-      <button
-        v-for="t in TABS"
-        :key="t.view"
-        type="button"
-        class="tab"
-        :aria-current="ctx === t.ctx ? 'page' : undefined"
-        :class="{ on: ctx === t.ctx, find: shipSearch(t.view) }"
-        :title="shipSearch(t.view) ? 'Look up any ship' : undefined"
-        :disabled="!tabsLive && !shipSearch(t.view)"
-        @click="shipSearch(t.view) ? shipInfo?.searchFrom($event.currentTarget as HTMLElement) : pickTab(t.view)"
-      >
-        {{ t.label }}
-        <svg v-if="shipSearch(t.view)" class="lens" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" /><path d="M10 10l4.5 4.5" /></svg>
-      </button>
-      <span v-if="!tabsLive" class="tabs-hint">Follows the game</span>
-    </nav>
+    <!-- Ligne d'onglets : à gauche les deux panneaux (Monitor affiche le jeu, Command lui envoie des commandes), à droite
+         les écrans du panneau ouvert. Monitor : en direct ils suivent le jeu ; aux commandes, Player montre l'état du
+         personnage ; en démo, on choisit. Command : ses pages, posées ici par CommandView (Teleport). -->
+    <div class="tabs" :class="{ command }">
+      <nav class="group" aria-label="Panels">
+        <button
+          v-for="p in PANELS"
+          :key="p.key"
+          type="button"
+          class="nav-tab"
+          :class="{ on: settings.screen === p.key }"
+          :aria-current="settings.screen === p.key ? 'page' : undefined"
+          @click="settings.screen = p.key"
+        >
+          {{ p.label }}
+        </button>
+      </nav>
+      <nav id="sub-tabs" class="group sub" aria-label="Screens">
+        <template v-if="!command && !idle">
+          <span v-if="!tabsLive" class="tabs-hint">Follows the game</span>
+          <button
+            v-for="t in TABS"
+            :key="t.view"
+            type="button"
+            class="nav-tab"
+            :aria-current="ctx === t.ctx ? 'page' : undefined"
+            :class="{ on: ctx === t.ctx }"
+            :title="shipSearch(t.view) ? 'Look up any ship' : undefined"
+            :disabled="!tabsLive && !shipSearch(t.view)"
+            @click="shipSearch(t.view) ? shipInfo?.searchFrom($event.currentTarget as HTMLElement) : pickTab(t.view)"
+          >
+            {{ t.label }}
+            <svg v-if="shipSearch(t.view)" class="lens" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" /><path d="M10 10l4.5 4.5" /></svg>
+          </button>
+        </template>
+      </nav>
+    </div>
 
+    <!-- Monitor est démonté quand Command est ouvert (rien à redessiner) -->
+    <CommandView v-if="command" />
     <!-- Transition : l'ancien écran s'efface, le nouveau apparaît (opacity uniquement) -->
-    <Transition name="swap" mode="out-in">
+    <Transition v-else name="swap" mode="out-in">
       <IdleScreen v-if="idle" :key="idle" :kind="idle" @demo="showDemo('ship')" />
       <FlightView v-else-if="ctx === 'vol'" />
       <FootView v-else-if="ctx === 'pied'" />
     </Transition>
-
   </main>
 </template>
 
@@ -235,6 +263,19 @@ const TABS = [
   margin: 0 auto;
   // en bas : la place de la bande mémoire fixe (50 px) + marge
   padding: 20px max(16px, env(safe-area-inset-right)) 100px max(16px, env(safe-area-inset-left));
+}
+
+// Command : la page remplit l'écran jusqu'à la bande mémoire (51 px), son bandeau d'état est collé dessus.
+// 100dvh est réduit par le zoom de <html> (viewport.ts), d'où la division.
+.page.in-command {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh / var(--zoom, 1));
+  padding-bottom: calc(51px + env(safe-area-inset-bottom, 0px));
+
+  > .command:not(.tabs) {
+    flex: 1;
+  }
 }
 
 // Une seule ligne : le contexte (nom du vaisseau) rétrécit et défile plutôt que de pousser
@@ -432,53 +473,23 @@ const TABS = [
   }
 }
 
-// Onglets d'écran : biseautés comme le reste ; en direct ils ne sont qu'indicateurs (désactivés)
+// Ligne d'onglets, à sa vraie taille même quand la page est réduite (viewport.ts) : à portée de pouce
 .tabs {
+  zoom: var(--unzoom, 1);
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin-bottom: -6px;
 }
 
-.tab {
-  @include bevel(8px);
-  @include bevel-edges(8px);
-  position: relative;
-  min-width: 120px;
-  padding: 7px 18px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--muted);
-  font: 600 12px var(--font-num);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: color 0.2s, border-color 0.2s, background-color 0.2s;
-
-  // survol en jaune (aussi sur l'onglet actif)
-  &:hover:not(:disabled) {
-    border-color: var(--amber);
-    color: var(--amber);
-  }
-
-  &.on {
-    border-color: var(--cyan);
-    background: color-mix(in srgb, var(--cyan) 14%, var(--panel));
-    color: var(--cyan);
-  }
-
-  &:disabled {
-    cursor: default;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--amber);
-    outline-offset: 2px;
-  }
+.group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.tab:disabled:not(.on) {
-  opacity: 0.55;
+.sub {
+  margin-left: auto;
 }
 
 // onglet Ship à pied : ouvre la recherche de fiche vaisseau (loupe)
@@ -495,7 +506,7 @@ const TABS = [
 
 .tabs-hint {
   @include label;
-  margin-left: 6px;
+  margin-right: 6px;
   font-size: 10px;
 }
 
@@ -551,14 +562,23 @@ const TABS = [
   }
 
   .tabs {
+    gap: 6px 14px;
     margin-bottom: 0;
   }
 
-  .tab {
+  .group {
     flex: 1;
-    min-width: 0;
-    padding: 4px 10px;
-    font-size: 11px;
+    gap: 4px;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  // Command : toute la place aux touches ; le bouton retour (CommandView) ramène à Monitor
+  .in-command > .top,
+  .command > .group:not(.sub) {
+    display: none;
   }
 
   .tabs-hint {

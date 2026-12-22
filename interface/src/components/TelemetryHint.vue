@@ -3,6 +3,8 @@
 // GRPC_CLIENT_SERVER_ENABLED du compte Windows, écrite par le service), et on dit quoi relancer.
 //   svc.grpc_env   variable présente sur le PC (registre)
 //   game.grpc_env  le jeu lancé l'a reçue (en-tête du Game.log ; absent = inconnu)
+//   svc.game_option présent = jeu 5.0+ : la télémétrie s'allume dans les options du jeu, la variable ne sert plus ;
+//                   réglages et passphrase sont alors dans le panneau TelemetrySetup
 import { computed, ref } from 'vue'
 import { has, sendEnableTelemetry, tm } from '@/telemetry'
 
@@ -10,7 +12,7 @@ const props = defineProps<{ running: boolean }>() // jeu lancé
 const asked = ref(false) // bouton cliqué sur cet écran
 
 const state = computed<'off' | 'restart' | 'enabled' | null>(() => {
-  if (!has('svc.grpc_env')) return null // démo, service ancien
+  if (!has('svc.grpc_env') || has('svc.game_option')) return null // démo, service ancien, ou jeu 5.0+
   if (tm['svc.grpc_env'] !== true) return 'off'
   if (props.running && tm['game.grpc_env'] === false) return 'restart' // activée après le lancement du jeu
   if (asked.value && !props.running) return 'enabled'

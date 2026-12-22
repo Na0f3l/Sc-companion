@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { tm } from '@/telemetry'
 import { hud, startRockfield } from '@/rockfield'
 import TelemetryHint from './TelemetryHint.vue'
+import TelemetrySetup from './TelemetrySetup.vue'
 
 export type IdleKind = 'link' | 'offline' | 'menu' | 'loading' | 'notelemetry'
 
@@ -72,6 +73,7 @@ const emblem = ref<SVGSVGElement>()
 const block1 = ref<HTMLElement>()
 const block2 = ref<HTMLElement>()
 const block3 = ref<HTMLElement>()
+const block4 = ref<HTMLElement>() // panneau Game telemetry
 let stop: (() => void) | undefined
 // Pas de mini-jeu sur téléphone / tablette pour l'instant (redimensionnements, maniabilité tactile à revoir)
 const game = !window.matchMedia('(pointer: coarse)').matches
@@ -79,7 +81,7 @@ onMounted(() => {
   if (!game) return
   stop = startRockfield(canvas.value!, () => {
     const e = emblem.value?.getBoundingClientRect()
-    const rects = [block1, block2, block3].map((b) => b.value?.getBoundingClientRect()).filter((t): t is DOMRect => !!t?.width)
+    const rects = [block1, block2, block3, block4].map((b) => b.value?.getBoundingClientRect()).filter((t): t is DOMRect => !!t?.width)
     return {
       circle: e && e.width ? { x: e.left + e.width / 2, y: e.top + e.height / 2, r: (e.width * 92) / 200 } : null,
       rects: rects.map((t) => ({ l: t.left, t: t.top, r: t.right, b: t.bottom })),
@@ -120,6 +122,10 @@ onBeforeUnmount(() => stop?.())
         <p class="hint">{{ t.hint }}</p>
         <!-- télémétrie du jeu éteinte sur le PC, ou à relancer : bouton et consignes -->
         <TelemetryHint v-if="kind !== 'link'" :running="kind !== 'offline'" />
+      </div>
+      <!-- réglages de télémétrie du jeu (5.0+) et passphrase : une ligne d'état, détails en fenêtre au clic -->
+      <div v-if="kind !== 'link'" ref="block4" class="block setup">
+        <TelemetrySetup :running="kind !== 'offline'" />
       </div>
       <div ref="block3" class="block">
         <!-- voir les écrans sans le jeu : visiteurs, ou développement sans lancer SC -->
@@ -253,9 +259,11 @@ onBeforeUnmount(() => stop?.())
   justify-self: start;
   max-width: 36ch;
 
-  &:first-child {
+  &:first-child,
+  &.setup {
     max-width: none;
-  }}
+  }
+}
 
 .hearts {
   display: inline-flex;

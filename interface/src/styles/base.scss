@@ -21,32 +21,19 @@
   --font-ui: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
 }
 
-// Arena Commander : interface en rouge (le bleu reste celui de l'univers persistant).
-// Placé avant les alertes : une alerte (orange / rouge) garde la priorité.
-:root[data-mode='ac'] {
-  --cyan: #ff6f61;
-  --cyan-dim: #8f3a33;
-  --line: #4a201d;
-  --off: #2b1210;
-  --text: #ffe0dc;
-  --muted: #b97b74;
-  --panel: #170908;
-  --panel-2: #210d0b;
-  --bg: #0e0403;
+// Verrouillé au radar (RADR orange ou rouge) : seul le contour des modules (MfdPanel) passe en jaune,
+// le reste de l'interface ne change pas. --edge non défini = contour normal (--line).
+:root[data-lock] {
+  --edge: #f2c23b;
 }
 
-// Verrouillé au radar (RADR orange ou rouge) : interface en jaune, PU comme AC, jusqu'au délock.
-// Après le mode (le remplace), avant les alertes (elles gardent la priorité le temps de leur affichage).
-:root[data-lock] {
-  --cyan: #f2c23b;
-  --cyan-dim: #7a6220;
-  --line: #4a3c14;
-  --off: #2a220c;
-  --text: #fff1c9;
-  --muted: #b39a5c;
-  --panel: #171206;
-  --panel-2: #211a09;
-  --bg: #0e0b03;
+// Une alerte ou un coup reçu reprend la main sur le contour le temps de son affichage
+// (initial = variable vide, le contour retombe sur --line, teinté par l'alerte).
+:root[data-alert='critical'],
+:root[data-alert='warning'],
+:root[data-alert='info'],
+:root[data-hit] {
+  --edge: initial;
 }
 
 // Alerte critique : toute l'interface vire au rouge. On redéfinit seulement les variables,
@@ -76,7 +63,6 @@
 }
 
 // Touché (dégâts perso ou vaisseau) : rouge instantané, puis retour aux couleurs normales en 0,2 s.
-// Couleurs de l'Arena Commander, fond un peu plus vif pour rester visible quand on est déjà en AC.
 // data-hit : le rouge (posé une image) ; data-hit-fade : la transition de retour (voir hit.ts).
 // Pour qu'une variable CSS puisse être animée, elle doit être déclarée comme couleur (@property) ;
 // la transition n'est active que pendant ce retour, les autres changements de thème restent instantanés.
@@ -144,6 +130,57 @@ body {
 .pip { flex: none; width: 10px; height: 10px; border: 1px solid var(--cyan-dim); background: var(--off); }
 .pip.on { background: var(--cyan); border-color: var(--cyan); }
 .pip.busy { background: var(--amber); border-color: var(--amber); }
+// Onglets (App.vue et pages de CommandView) : biseautés comme le reste ; désactivés quand ils ne font qu'indiquer
+.nav-tab {
+  @include bevel(8px);
+  @include bevel-edges(8px);
+  position: relative;
+  min-width: 110px;
+  padding: 7px 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font: 600 12px var(--font-num);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.2s, border-color 0.2s, background-color 0.2s;
+
+  // survol en jaune (aussi sur l'onglet actif) ; pas au doigt, où il resterait collé
+  @media (hover: hover) {
+    &:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+  }
+
+  &.on { border-color: var(--cyan); background: color-mix(in srgb, var(--cyan) 14%, var(--panel)); color: var(--cyan); }
+  &:disabled { cursor: default; }
+  &:disabled:not(.on) { opacity: 0.55; }
+  &:focus-visible { outline: 2px solid var(--amber); outline-offset: -3px; }
+
+  // Command : retour et pictos des pages, sur téléphone seulement (CommandView)
+  svg.cmd-icon { display: none; }
+  &.back { display: none; }
+
+  @include phone {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+
+    &.back, &.page-tab {
+      display: grid;
+      place-items: center;
+      min-height: 44px;
+      svg.cmd-icon { display: block; width: 24px; }
+      span { display: none; }
+    }
+    &.back { flex: 0 0 52px; }
+  }
+}
+
 // Grille des écrans : le nombre de colonnes est décidé par viewport.ts (classe cols-N sur <html>),
 // jamais par une media query (elles voient la largeur réelle, pas la largeur de référence du zoom).
 .screens { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -170,7 +207,7 @@ html.cols-1 .top > .brand { display: none; }
 // Ici le mouvement porte de l'information ; il reste léger (opacity / transform uniquement).
 
 // Barres de défilement minimalistes, partout (page, menu, fiche du vaisseau, fenêtres) : un trait de 1 px
-// à la couleur du thème (bleu en PU, rouge en AC, et la couleur de l'alerte en cours), sans fond ni flèches.
+// à la couleur du thème (bleu, ou la couleur de l'alerte en cours), sans fond ni flèches.
 ::-webkit-scrollbar {
   width: 1px;
   height: 1px;

@@ -10,6 +10,7 @@ import { ALERT_GROUPS, COMPONENT_ALERTS, settings } from '@/settings'
 import { bool, has, sendGameDir, str, tm } from '@/telemetry'
 import { awake } from '@/wakelock'
 import AboutPanel from './AboutPanel.vue'
+import PassphraseField from './PassphraseField.vue'
 
 // Dossier du jeu (service/src/paths.ts) : détecté tout seul (jeu en cours, launcher RSI), ou choisi ici dans une
 // fenêtre Windows qui s'ouvre sur le PC du service
@@ -28,6 +29,21 @@ const dirNote = computed(() => {
   return tm['cfg.game_dir_ok'] === false ? `${src} · game not found here` : src
 })
 const picking = computed(() => bool('cfg.game_dir_picking')) // fenêtre de choix ouverte sur le PC
+
+// Passphrase de télémétrie (service/src/passphrase.ts) : provenance et refus du jeu, jamais la valeur
+const passOpen = ref(false)
+const PASS_SRC: Record<string, string> = {
+  profile: 'Auto · read from your game profile',
+  manual: 'Pasted here',
+  none: 'Not found in your game profile yet',
+}
+const passBad = computed(() => ['wrong passphrase', 'passphrase needed'].includes(str('svc.telemetry')))
+const passNote = computed(() => {
+  const src = PASS_SRC[str('svc.passphrase')] ?? ''
+  if (str('svc.telemetry') === 'wrong passphrase') return `${src} · refused by the game`
+  if (str('svc.telemetry') === 'live') return str('svc.passphrase') === 'none' ? 'Not needed by this game version' : `${src} · accepted`
+  return src
+})
 
 // méthode en cours (diagnostic : la vidéo de repli ne marche pas sur tous les téléphones)
 const AWAKE_NOTE = { system: 'Active · system lock', video: 'Active · video fallback', pending: 'Tap anywhere on the page to activate' }
@@ -197,6 +213,23 @@ function onComponent(): void {
               <button v-if="str('cfg.game_dir_src') === 'manual'" type="button" class="link" @click="sendGameDir('auto')">Auto</button>
             </div>
           </template>
+          <p v-else class="note">Service not connected</p>
+        </div>
+      </section>
+
+      <!-- Passphrase de télémétrie (5.0 LIVE) : lue dans le profil du jeu, ou collée ici (gardée par le service) -->
+      <section>
+        <button type="button" class="row" :aria-expanded="passOpen" @click="passOpen = !passOpen">
+          <span>Telemetry passphrase</span>
+          <span class="caret" :class="{ side: !passOpen }">▾</span>
+        </button>
+        <div v-if="passOpen" class="gamedir">
+          <template v-if="has('cfg.passphrase_manual')">
+            <p class="note" :class="{ pending: passBad }">{{ passNote }}</p>
+            <PassphraseField v-if="has('svc.passphrase')" />
+            <p v-else class="note pending">Restart SC Companion to update its service (icon next to the clock › Quit)</p>
+          </template>
+          <p v-else-if="has('svc.grpc_env')" class="note pending">Restart SC Companion to update its service (icon next to the clock › Quit)</p>
           <p v-else class="note">Service not connected</p>
         </div>
       </section>

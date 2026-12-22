@@ -1,0 +1,407 @@
+// Panneau Command : catalogue des boutons, envoi des commandes et réponse du jeu.
+// Trajet : bouton → WebSocket → service (service/src/actions.ts, qui vérifie) → TriggerGameAction du jeu.
+// Chargé seulement à la première ouverture de Command (avec CommandView).
+import { reactive, ref, shallowRef, watch } from 'vue'
+import { emoteIcon, type IconName } from './cmdIcons'
+import { settings } from './settings'
+import { dataUrl, shipKey, shipsStamp } from './ships'
+import { ACT, annunciator, bool, has, onReply, operatorMode, sendRaw, str, VEH, WPN, type OperatorMode } from './telemetry'
+
+export type Job = 'mining' | 'salvage' | 'refuel'
+export interface Cmd {
+  a: string // nom de l'action du jeu
+  label: string
+  hold?: number // durée d'appui envoyée au jeu (actions « maintenables »)
+  // appui long = une seule commande, maintenue plus longtemps par le jeu (grand pas). Seulement pour les actions
+  // « maintenables » : pas de répétition pour les autres, CIG demande de ne rien envoyer en boucle ni sur minuterie
+  longHold?: number
+  guard?: 'caution' | 'danger' // appui maintenu exigé : gênant en vol / irréversible
+  guardOn?: boolean // appui maintenu seulement pour éteindre
+  icon?: IconName
+  big?: boolean // touche principale
+  on?: () => State // état lu dans la télémétrie
+  mode?: OperatorMode // touche de la barre : ouvre la page de ce mode
+  job?: Job // seulement dans un vaisseau de ce métier
+  tracked?: boolean // état non envoyé par le jeu : dernier état commandé, retenu par le service (cmd.<action>)
+}
+/** undefined = pas d'état connu pour ce bouton. */
+export type State = 'on' | 'off' | 'busy' | undefined
+export interface Section {
+  title: string
+  cmds: Cmd[]
+  job?: Job // seulement dans un vaisseau de ce métier
+  cols?: 3 | 4
+  wide?: boolean // toute la largeur sur PC
+}
+
+// ---- Métier du vaisseau -------------------------------------------------------------
+// Rôle de la fiche (« Light Mining », « Heavy Salvage », « Heavy Refueling »…) ; relu après une mise à jour des données.
+const roles = shallowRef<Record<string, { role?: string }>>({})
+watch(
+  shipsStamp,
+  async (n) => {
+    if (!n) return // ships.json pas encore chargé
+    try {
+      roles.value = ((await (await fetch(dataUrl('ships-info.json'), { cache: 'no-cache' })).json()) as { ships: Record<string, { role?: string }> }).ships
+    } catch {
+      /* rôles inconnus : tout reste affiché */
+    }
+  },
+  { immediate: true },
+)
+/** Vrai si le vaisseau fait ce métier : d'après son rôle, ou s'il est déjà dans ce mode. Rôle inconnu : vrai. */
+function fits(job?: Job): boolean {
+  if (!job || !seated() || operatorMode() === job) return true
+  const role = roles.value[shipKey(str(`${VEH}class_name`)) ?? '']?.role
+  return !role || role.toLowerCase().includes(job)
+}
+
+// ---- États lus dans le jeu (un champ absent = false, comme dans le protocole) ----
+const is = (v: boolean): State => (v ? 'on' : 'off')
+const flag = (k: string) => (): State => is(bool(VEH + k))
+const ifcs = (k: string) => flag(`flight.settings.${k}.active`) // active = en marche ; enabled = seulement disponible
+const mode = (m: OperatorMode) => (): State => is(operatorMode() === m)
+const wpn = (k: string) => (): State => is(bool(`${WPN}settings.${k}`))
+function deploy(k: string) {
+  return (): State => {
+    const v = str(`${VEH}flight.state.${k}`)
+    return v.endsWith('ING') ? 'busy' : is(v.endsWith('_DEPLOYED'))
+  }
+}
+// SCM / NAV : master_mode, sinon le voyant du drive quantique (allumé en NAV), même règle que l'écran Ship
+const master = (nav: boolean) => (): State => {
+  const m = str(`${VEH}master_mode.mode`)
+  if (m) return is(m.endsWith(nav ? '_NAVIGATION' : '_SCM'))
+  return bool(`${VEH}power.powerplants`) ? is((annunciator('qdrv') !== 'off') === nav) : 'off'
+}
+export type PageKey = 'fav' | 'foot' | 'ship' | 'flight' | 'guns' | 'mining' | 'salvage' | 'emotes'
+
+const quantum = (): State => {
+  const q = str(`${VEH}quantum_travel.state`)
+  return q.endsWith('_ALIGNING') ? 'busy' : is(q.endsWith('_TRAVELING'))
+}
+
+// guard « danger » : même liste que DANGER dans service/src/actions.ts (qui exige la confirmation)
+// seated : page utile aux commandes ; sinon à pied. On n'affiche que celles de la situation du moment (pages()).
+export interface Page {
+  key: PageKey
+  label: string
+  icon: IconName // remplace le libellé sur téléphone
+  seated?: boolean // absent : toujours proposée
+  job?: Job // seulement dans un vaisseau de ce métier
+  sections: Section[]
+}
+// Barre toujours visible aux commandes, sur toutes les pages : SCM / NAV et modes du poste
+export const BAR: Section[] = [
+  {
+    title: 'Master mode',
+    cmds: [
+      { a: 'v_master_mode_set_scm', label: 'SCM', icon: 'scm', on: master(false) },
+      { a: 'v_master_mode_set_nav', label: 'NAV', icon: 'nav', on: master(true) },
+    ],
+  },
+  {
+    title: 'Operator mode',
+    cmds: [
+      { a: 'v_set_flight_mode', label: 'Flight', icon: 'wings', on: mode('flight'), mode: 'flight' },
+      { a: 'v_set_guns_mode', label: 'Guns', icon: 'guns', on: mode('combat'), mode: 'combat' },
+      { a: 'v_set_scan_mode', label: 'Scan', icon: 'scan', on: mode('scanning'), mode: 'scanning' },
+      { a: 'v_set_quantum_mode', label: 'QT', icon: 'quantum', on: mode('quantum'), mode: 'quantum' },
+      { a: 'v_set_mining_mode', label: 'Mining', icon: 'mine', on: mode('mining'), mode: 'mining', job: 'mining' },
+      { a: 'v_set_salvage_mode', label: 'Salvage', icon: 'salvage', on: mode('salvage'), mode: 'salvage', job: 'salvage' },
+      { a: 'v_set_refuel_mode', label: 'Refuel', icon: 'fuel', on: mode('refuel'), mode: 'refuel', job: 'refuel' },
+    ],
+  },
+]
+export const PAGES: Page[] = [
+  { key: 'fav', label: 'Favorites', icon: 'star', sections: [] }, // remplie avec les touches étoilées
+  {
+    key: 'foot',
+    label: 'On foot',
+    icon: 'person',
+    seated: false,
+    sections: [
+      {
+        title: 'Character',
+        wide: true,
+        cols: 3,
+        cmds: [
+          { a: 'toggle_flashlight', label: 'Flashlight', icon: 'torch', big: true, tracked: true },
+          { a: 'toggleEquipHelmet', label: 'Helmet', icon: 'helmet', big: true, tracked: true },
+          { a: 'visor_wipe', label: 'Wipe visor', icon: 'visor', big: true },
+          { a: 'mobiglas', label: 'mobiGlas', icon: 'mobi', big: true },
+          { a: 'v_starmap', label: 'Starmap', icon: 'map', big: true },
+          { a: 'pc_pit_inventory', label: 'Inventory', icon: 'bag', big: true },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'ship',
+    label: 'Ship',
+    icon: 'ship',
+    seated: true,
+    sections: [
+      {
+        title: 'Flight',
+        cols: 4,
+        cmds: [
+          { a: 'v_flightready', label: 'Flight ready', icon: 'ready', guardOn: true, on: () => is(bool(`${VEH}power.powerplants`) && bool(`${VEH}power.engines`)) },
+          { a: 'v_toggle_landing_system', label: 'Landing gear', icon: 'gear', on: deploy('gear') },
+          { a: 'v_toggle_qdrive_engagement', label: 'Engage QT', icon: 'quantum', on: quantum },
+          { a: 'v_atc_request', label: 'Call ATC', icon: 'atc' },
+          { a: 'v_atc_loading_area_request', label: 'Loading area', icon: 'cargo' },
+          { a: 'v_toggle_docking_request', label: 'Docking', icon: 'dock' },
+          { a: 'v_vtol_toggle', label: 'VTOL', icon: 'vtol', on: deploy('vtol') },
+          { a: 'v_light_amplification_toggle', label: 'Night vision', icon: 'night', on: flag('flight.settings.flight_light_amplification') },
+        ],
+      },
+      {
+        title: 'Systems',
+        cols: 4,
+        cmds: [
+          { a: 'v_lights', label: 'Lights', icon: 'lights', on: flag('lights_enabled') },
+          // pas de touches Doors / Door locks : en 5.0 le jeu répond OK à v_*_all_doors et v_*_all_doorlocks sans rien faire
+          { a: 'v_toggle_all_portlocks', label: 'Port locks', icon: 'port' },
+          { a: 'v_power_toggle_shields', label: 'Shields', icon: 'shield', on: flag('power.shield_generators') },
+          { a: 'v_power_toggle_weapons', label: 'Weapons', icon: 'weapon', on: flag('power.weapons') },
+          { a: 'v_power_toggle_thrusters', label: 'Thrusters', icon: 'engine', guard: 'caution', on: flag('power.engines') },
+          { a: 'v_power_toggle', label: 'Main power', icon: 'power', guard: 'caution', on: flag('power.powerplants') },
+          { a: 'v_starmap', label: 'Starmap', icon: 'map' },
+        ],
+      },
+      {
+        title: 'Scanning',
+        cols: 4,
+        wide: true,
+        cmds: [
+          { a: 'v_invoke_ping', icon: 'ping', label: 'Ping', hold: 100 },
+          { a: 'v_scanning_trigger_scan', icon: 'scan', label: 'Scan', hold: 2000 },
+          { a: 'v_dec_scan_focus_level', icon: 'focusDown', label: 'Focus −' },
+          { a: 'v_inc_scan_focus_level', icon: 'focusUp', label: 'Focus +' },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'flight',
+    label: 'Flight',
+    icon: 'wings',
+    seated: true,
+    sections: [
+      {
+        title: 'Flight assists',
+        cmds: [
+          { a: 'v_ifcs_vector_decoupling_toggle', icon: 'decouple', label: 'Decoupled', on: () => is(seated() && !bool(`${VEH}flight.settings.ifcs_coupled.active`)) },
+          { a: 'v_ifcs_toggle_gforce_safety', icon: 'gsafe', label: 'G-safe', on: ifcs('ifcs_g_safe') },
+          { a: 'v_ifcs_proximity_assist_toggle', icon: 'prox', label: 'Proximity', on: ifcs('ifcs_proximity_assist') },
+          { a: 'v_ifcs_gravity_compensation_toggle', icon: 'gravity', label: 'Gravity comp.', on: ifcs('ifcs_gravity_compensation') },
+          { a: 'v_ifcs_wind_compensation_toggle', icon: 'wind', label: 'Wind comp.', on: ifcs('ifcs_wind_compensation') },
+          { a: 'v_ifcs_stability_toggle', icon: 'stability', label: 'Stability', on: ifcs('ifcs_stability') },
+          { a: 'v_flight_advanced_hud_toggle', icon: 'hud', label: 'Advanced HUD', on: () => is(bool(`${VEH}flight.settings.advanced_hud_enabled_${master(true)() === 'on' ? 'nav' : 'scm'}`)) },
+        ],
+      },
+      {
+        title: 'Speed & shape',
+        cmds: [
+          { a: 'v_ifcs_speed_limiter_toggle', icon: 'limiter', label: 'Limiter', on: ifcs('ifcs_speed_limiter') },
+          { a: 'v_ifcs_speed_limiter_down', icon: 'limitDown', label: 'Limit −', hold: 250, longHold: 1500 },
+          { a: 'v_ifcs_speed_limiter_up', icon: 'limitUp', label: 'Limit +', hold: 250, longHold: 1500 },
+          { a: 'v_transform_cycle', label: 'Transform', icon: 'wings', on: deploy('transformation') },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'guns',
+    label: 'Guns',
+    icon: 'guns',
+    seated: true,
+    sections: [
+      {
+        title: 'Gunnery',
+        wide: true,
+        cmds: [
+          { a: 'v_ifcs_toggle_esp', icon: 'esp', label: 'ESP', on: ifcs('ifcs_esp') },
+          { a: 'v_weapon_gimbals_state_toggle', icon: 'gimbal', label: 'Gimbal lock', on: wpn('gimbals_locked') },
+          { a: 'v_weapon_staggered_fire_toggle', icon: 'stagger', label: 'Staggered fire', on: wpn('staggered_fire') },
+          { a: 'v_weapon_pip_toggle_lead_lag', icon: 'lag', label: 'Lag pips', on: wpn('use_lag_pips') },
+          { a: 'v_enter_remote_turret_1', icon: 'turret', label: 'Turret 1' },
+          { a: 'v_enter_remote_turret_2', icon: 'turret', label: 'Turret 2' },
+          { a: 'v_enter_remote_turret_3', icon: 'turret', label: 'Turret 3' },
+          { a: 'v_ifcs_vector_decoupling_toggle', icon: 'decouple', label: 'Decoupled', on: () => is(seated() && !bool(`${VEH}flight.settings.ifcs_coupled.active`)) },
+          { a: 'v_ifcs_toggle_gforce_safety', icon: 'gsafe', label: 'G-safe', on: ifcs('ifcs_g_safe') },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'mining',
+    label: 'Mining',
+    icon: 'mine',
+    seated: true,
+    job: 'mining',
+    sections: [
+      {
+        title: 'Mining',
+        job: 'mining',
+        wide: true,
+        cmds: [
+          { a: 'v_toggle_mining_laser_type', icon: 'laser', label: 'Laser type' },
+          { a: 'v_mining_use_consumable1', icon: 'canister', label: 'Consumable 1' },
+          { a: 'v_mining_use_consumable2', icon: 'canister', label: 'Consumable 2' },
+          { a: 'v_mining_use_consumable3', icon: 'canister', label: 'Consumable 3' },
+          { a: 'v_mining_use_permanent_modifier', icon: 'chip', label: 'Modifier' },
+          { a: 'v_jettison_volatile_cargo', label: 'Jettison', icon: 'drop', guard: 'danger' },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'salvage',
+    label: 'Salvage',
+    icon: 'salvage',
+    seated: true,
+    job: 'salvage',
+    sections: [
+      {
+        title: 'Salvage',
+        job: 'salvage',
+        wide: true,
+        cmds: [
+          { a: 'v_salvage_focus_all_heads', icon: 'headAll', label: 'All heads' },
+          { a: 'v_salvage_focus_left', icon: 'headLeft', label: 'Left head' },
+          { a: 'v_salvage_focus_right', icon: 'headRight', label: 'Right head' },
+          { a: 'v_salvage_focus_fracture', icon: 'fracture', label: 'Fracture' },
+          { a: 'v_salvage_focus_disintegrate', icon: 'disintegrate', label: 'Disintegrate' },
+          { a: 'v_salvage_cycle_modifiers_focused', icon: 'cycle', label: 'Next modifier' },
+          { a: 'v_salvage_decrease_beam_spacing', icon: 'narrow', label: 'Spacing −' },
+          { a: 'v_salvage_increase_beam_spacing', icon: 'widen', label: 'Spacing +' },
+          { a: 'v_salvage_toggle_beam_spacing_axis', icon: 'axis', label: 'Spacing axis' },
+          { a: 'v_salvage_toggle_gimbal_mode', icon: 'gimbal', label: 'Gimbal mode' },
+          { a: 'v_salvage_reset_gimbal', icon: 'reset', label: 'Reset gimbal' },
+        ],
+      },
+    ],
+  },
+  { key: 'emotes', label: 'Emotes', icon: 'e_smile', seated: false, sections: [{ title: 'Emotes', cmds: [] }] }, // remplie avec la liste du jeu
+]
+
+// ---- Actions acceptées par le jeu --------------------------------------------------
+/** null = pas encore reçues ; vide = jeu injoignable. */
+export const available = ref<Record<string, boolean> | null>(null)
+export const askActions = (): boolean => sendRaw({ type: 'actions' })
+export const setCommands = (on: boolean): boolean => sendRaw({ type: 'commands', on })
+
+/** Emotes du jeu (emote_wave → Wave) : prises dans sa liste, donc à jour si CIG en ajoute. */
+function emotes(): Cmd[] {
+  return Object.keys(available.value ?? {})
+    .filter((a) => a.startsWith('emote_'))
+    .map((a) => ({ a, icon: emoteIcon(a), label: a === 'emote_atease' ? 'At ease' : a.charAt(6).toUpperCase() + a.slice(7).replace(/_/g, ' ') }))
+}
+const cmdsOf = (p: Page): Cmd[] => (p.key === 'emotes' ? emotes() : p.sections.filter((s) => fits(s.job)).flatMap((s) => s.cmds))
+
+/** Page ouverte par défaut dans chaque mode ; scan, quantum et ravitaillement ont leurs touches dans Ship. */
+export const MODE_PAGE: Partial<Record<OperatorMode, PageKey>> = {
+  flight: 'flight',
+  combat: 'guns',
+  missile: 'guns',
+  mining: 'mining',
+  salvage: 'salvage',
+  scanning: 'ship',
+  quantum: 'ship',
+  refuel: 'ship',
+}
+const visible = (list: Section[], all: boolean): Section[] =>
+  list
+    .filter((s) => fits(s.job))
+    .map((s) => ({ ...s, cmds: s.cmds.filter((c) => fits(c.job) && (all || !settings.command.hidden.includes(c.a))) }))
+    .filter((s) => s.cmds.length)
+export const barOf = (all = false): Section[] => visible(BAR, all)
+
+/** Sections d'une page. En édition (all) : aussi les touches masquées. Jamais celles d'un autre métier que celui du vaisseau. */
+export function sectionsOf(key: PageKey, all = false): Section[] {
+  const { fav, hidden } = settings.command
+  if (key === 'fav') {
+    // toutes les favorites, celles de la situation du moment d'abord
+    const here = (p: Page): number => (p.seated === seated() ? 0 : 1)
+    const all = [...PAGES].sort((a, b) => here(a) - here(b)).flatMap(cmdsOf)
+    // une action peut être sur deux pages (scan, docking…) : une seule touche ici
+    const cmds = [...new Map(all.filter((c) => fav.includes(c.a)).map((c) => [c.a, c])).values()]
+    return cmds.length ? [{ title: 'Favorites', cmds, wide: true }] : []
+  }
+  if (key === 'emotes') {
+    const cmds = emotes().filter((c) => all || !hidden.includes(c.a))
+    return cmds.length ? [{ title: 'Emotes', cmds, cols: 4, wide: true }] : []
+  }
+  return visible(PAGES.find((p) => p.key === key)!.sections, all)
+}
+
+// ---- Envoi et réponse --------------------------------------------------------------
+export type Fx = 'wait' | 'ok' | 'fail'
+export const fx = reactive<Record<string, Fx>>({}) // retour visuel de chaque bouton
+export const last = ref<{ text: string; ok: boolean } | null>(null) // ligne d'état
+
+const TEXT: Record<string, string> = {
+  OK: 'sent',
+  MAP_INACTIVE: 'not available right now',
+  RATE_LIMITED: 'too fast, try again',
+  UNKNOWN_ACTION: 'not supported by this game version',
+  FAILED: 'the game could not do it',
+  HOLD_NOT_ALLOWED: 'refused by the game',
+  FILTERED: 'blocked by the game',
+  DISABLED: 'commands are off',
+  CONFIRM: 'hold the button to confirm',
+  OFFLINE: 'game not reachable',
+  TIMEOUT: 'no answer',
+}
+const pending = new Map<number, { cmd: Cmd; timer: ReturnType<typeof setTimeout> }>()
+let seq = 0
+
+// ligne d'état, effacée au bout de 4 s
+let lastTimer: ReturnType<typeof setTimeout> | undefined
+function tell(ok: boolean, text: string): void {
+  last.value = { ok, text }
+  clearTimeout(lastTimer)
+  lastTimer = setTimeout(() => (last.value = null), 4000)
+}
+function show(cmd: Cmd, status: string, message?: string): void {
+  const ok = status === 'OK'
+  fx[cmd.a] = ok ? 'ok' : 'fail'
+  tell(ok, `${cmd.label}: ${TEXT[status] ?? (message || status.toLowerCase())}`)
+  setTimeout(() => fx[cmd.a] !== 'wait' && delete fx[cmd.a], 600)
+}
+
+export function run(cmd: Cmd, confirm = false, hold = cmd.hold): void {
+  if (fx[cmd.a] === 'wait') return
+  const id = ++seq
+  if (!sendRaw({ type: 'action', id, name: cmd.a, hold, confirm })) return show(cmd, 'OFFLINE')
+  fx[cmd.a] = 'wait'
+  const timer = setTimeout(() => {
+    pending.delete(id)
+    show(cmd, 'TIMEOUT')
+  }, 6000)
+  pending.set(id, { cmd, timer })
+}
+
+onReply((msg) => {
+  if (msg.type === 'actions') available.value = msg.actions
+  else {
+    const p = pending.get(msg.id)
+    if (!p) return
+    pending.delete(msg.id)
+    clearTimeout(p.timer)
+    show(p.cmd, msg.status, msg.message)
+  }
+})
+
+// ---- Contexte ----------------------------------------------------------------------
+export const seated = (): boolean => str(`${ACT}state.locomotion`).endsWith('SEATED') && str(`${VEH}class_name`) !== ''
+/** Pages utiles dans la situation du moment. Seules celles d'un métier que le vaisseau ne fait pas sont cachées. */
+export const pages = (): Page[] => PAGES.filter((p) => (p.seated === undefined || p.seated === seated()) && fits(p.job))
+export const stateOf = (cmd: Cmd): State => (cmd.tracked ? is(has(`cmd.${cmd.a}`)) : cmd.on?.())
+/** Voyant décalé (bascule faite au clavier) : le corriger, sans rien envoyer au jeu. */
+export function correct(cmd: Cmd): void {
+  if (sendRaw({ type: 'actionState', name: cmd.a })) tell(true, `${cmd.label}: light corrected`)
+}
+export const enabled = (): boolean => bool('cfg.commands')

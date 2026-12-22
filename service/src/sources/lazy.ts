@@ -4,7 +4,7 @@
 // avec le schéma de télémétrie de ce jeu-là.
 import type { Source } from './source.ts'
 
-type Live = Source & { status(): string; close(): void }
+type Live = Source & { status(): string; close(): void; reconnect(): void }
 
 export function createLazyLiveSource(gameDir: () => string, addr?: string): Live {
   let real: Live | null = null
@@ -47,6 +47,9 @@ export function createLazyLiveSource(gameDir: () => string, addr?: string): Live
       real?.close()
       real = null
     },
+    reconnect: () => real?.reconnect(),
+    actions: async () => (await real?.actions?.()) ?? null,
+    trigger: async (name, holdMs) => (await real?.trigger?.(name, holdMs)) ?? { status: 'OFFLINE' },
     latest: () => real?.latest() ?? null,
     status: () => real?.status() ?? 'stopped',
   }

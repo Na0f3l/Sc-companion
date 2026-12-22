@@ -6,6 +6,7 @@
 // affiché à l'apparition) : la dernière entrée passe devant les fenêtres déjà ouvertes.
 import type { Directive } from 'vue'
 import { shownAlert } from '@/alerts'
+import { settings } from '@/settings'
 
 const vTop: Directive<HTMLElement> = {
   mounted(el) {
@@ -21,7 +22,7 @@ const vTop: Directive<HTMLElement> = {
 <template>
   <Transition name="alert">
     <!-- :key = l'id : une nouvelle alerte relance l'animation de clignotement -->
-    <div v-if="shownAlert" :key="shownAlert.id" v-top popover="manual" class="overlay" :class="`is-${shownAlert.level}`" role="alert">
+    <div v-if="shownAlert" :key="shownAlert.id" v-top popover="manual" class="overlay" :class="[`is-${shownAlert.level}`, { light: settings.screen === 'command' }]" role="alert">
       <div class="band" />
       <div class="box">
         <p class="title">{{ shownAlert.level === 'info' ? 'CLEAR' : 'ALERT!' }}</p>
@@ -54,6 +55,23 @@ const vTop: Directive<HTMLElement> = {
   background: rgb(0 0 0 / 55%);
   box-shadow: inset 0 0 0 3px var(--a);
   pointer-events: none;
+
+  // Command : voile léger, on doit pouvoir lire les touches et appuyer dessus pendant l'alerte
+  &.light {
+    background: rgb(0 0 0 / 15%);
+
+    &::before {
+      background: radial-gradient(ellipse at center, transparent 35%, rgb(var(--glow) / 60%) 100%);
+    }
+
+    .title,
+    .msg {
+      text-shadow:
+        0 0 4px #000,
+        0 0 14px #000,
+        0 0 28px #000;
+    }
+  }
 
   &::backdrop {
     display: none;

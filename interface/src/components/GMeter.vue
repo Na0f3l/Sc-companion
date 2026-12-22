@@ -13,8 +13,9 @@ const props = withDefaults(
     speed?: number
     axes?: { x: number; y: number; z: number } | null
     scale?: number // G pour une barre pleine
+    compact?: boolean // petit format (panneau Flight, sous les leurres) : trièdre réduit, G seul, sans la vitesse
   }>(),
-  { limit: 9, speed: 0, axes: null, scale: 10 },
+  { limit: 9, speed: 0, axes: null, scale: 10, compact: false },
 )
 
 // Directions à l'écran (perspective) : x → droite, y → haut, z (vers l'arrière) → bas-droite
@@ -40,7 +41,7 @@ const level = computed(() => {
 </script>
 
 <template>
-  <div class="gmeter" :class="`is-${level}`">
+  <div class="gmeter" :class="[`is-${level}`, { compact }]">
     <svg viewBox="0 0 100 100" aria-hidden="true">
       <!-- axes en pointillés et leurs extrémités -->
       <g class="axes">
@@ -62,7 +63,7 @@ const level = computed(() => {
     </svg>
     <div class="readout">
       <span class="g">{{ g.toFixed(1) }}<small>G</small></span>
-      <span class="speed">{{ speed.toFixed(1) }}</span>
+      <span v-if="!compact" class="speed">{{ speed.toFixed(1) }}</span>
     </div>
   </div>
 </template>
@@ -145,8 +146,28 @@ svg {
   letter-spacing: 0.08em;
 }
 
+// petit format : trièdre de 52 px, valeur centrée dessous
+.gmeter.compact {
+  grid-template-columns: 52px;
+  justify-content: start;
+  justify-items: center;
+  gap: 2px;
+
+  .g {
+    padding-bottom: 0;
+    border-bottom: 0;
+    font-size: 15px;
+    letter-spacing: 0.04em;
+
+    small {
+      margin-left: 3px;
+      font-size: 10px;
+    }
+  }
+}
+
 @include phone {
-  .gmeter {
+  .gmeter:not(.compact) {
     grid-template-columns: minmax(0, 72px) auto;
     gap: 8px;
   }

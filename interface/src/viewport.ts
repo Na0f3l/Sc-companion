@@ -34,6 +34,8 @@ function apply(): void {
   const layout = LAYOUTS.find((l) => w >= l.min)!
   zoom = Math.min(1, w / layout.ref)
   root.style.zoom = zoom < 1 ? String(zoom) : ''
+  root.style.setProperty('--zoom', String(zoom))
+  root.style.setProperty('--unzoom', String(1 / zoom)) // annule la réduction là où il faut de vraies tailles (Command)
   for (const l of LAYOUTS) root.classList.toggle(`cols-${l.cols}`, l === layout)
 }
 

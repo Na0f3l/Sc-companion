@@ -3,13 +3,15 @@
 import { computed, watch } from 'vue'
 import { ACT, FLI, NO_VALUE, VEH, WPN, annunciator, bool, has, num, str } from '@/telemetry'
 import MfdPanel from '@/components/MfdPanel.vue'
-import SegBar from '@/components/SegBar.vue'
 import VBar, { type Zone } from '@/components/VBar.vue'
 import HeadingTape from '@/components/HeadingTape.vue'
 import Annunciators from '@/components/Annunciators.vue'
 import Diagnostics from '@/components/Diagnostics.vue'
 import VitalRings from '@/components/VitalRings.vue'
 import GMeter from '@/components/GMeter.vue'
+import QuantumPanel from '@/components/QuantumPanel.vue'
+import HullPanel from '@/components/HullPanel.vue'
+import ContractPanel from '@/components/ContractPanel.vue'
 import { crash, radarHeight, timeToImpact } from '@/crash'
 import { type Mode, learnSpeed, speedMax } from '@/speedmax'
 
@@ -62,6 +64,7 @@ const nearPlanet = computed(() => seaAlt.value !== null || alt.value !== null ||
 const gMax = computed(() => num(`${FLI}g_meter.max`, 1) || 1)
 const gCur = computed(() => num(`${FLI}g_meter.current`))
 
+
 // ---- Leurres (le détail des armes est dans Diagnostics) ----
 const countermeasures = computed(() => {
   const out = { DECOY: 0, NOISE: 0 } as Record<string, number>
@@ -83,7 +86,6 @@ type Flag = { label: string; title: string; danger?: boolean }
 // Moteurs coupés (jauge H-Fuel à 0, constaté en jeu) : le jeu coupe aussi l'ESP → rien à signaler.
 const enginesOn = () => num(FLI + 'hydrogen_fuel') > 0
 // Jauges de carburant : le jeu tronque (99,6 % → 99 %), pas d'arrondi. À réutiliser pour Q-Fuel quand il sera envoyé.
-const fuelPct = (v: number) => Math.floor(Math.min(1, Math.max(0, v)) * 100 + 1e-6)
 const espLost = () => mode.value?.label !== 'NAV' && bool(VEH + 'power.powerplants') && enginesOn() && !ifcsOn('ifcs_esp')
 // Compensateur de gravité : censé être toujours actif → rien quand il l'est, bande rouge quand il est coupé
 // (vaisseau alimenté, tous modes : il compte aussi en NAV près d'une planète).
@@ -163,6 +165,8 @@ const role = computed(() => {
         <div class="cm">
           <span>Decoy</span><b>{{ countermeasures.DECOY }}</b>
           <span>Noise</span><b>{{ countermeasures.NOISE }}</b>
+          <!-- G-meter en petit, sous les leurres -->
+          <GMeter class="gm" :g="gCur" :limit="gMax" compact :title="`Limit ${gMax.toFixed(1)} G`" />
         </div>
       </div>
       <!-- .masked : invisible mais garde sa place, donc rien ne bouge quand ça apparaît / disparaît -->
@@ -203,27 +207,9 @@ const role = computed(() => {
       </div>
     </MfdPanel>
 
-    <MfdPanel class="prop" title="Propulsion" source="fuel · boost · g_meter" tab="PROPULSION">
-      <div class="bars">
-        <div class="bar">
-          <span class="num">{{ fuelPct(num(FLI + 'hydrogen_fuel')) }} %</span>
-          <SegBar :value="num(FLI + 'hydrogen_fuel')" :segments="12" vertical />
-          <span class="lbl">H-Fuel</span>
-        </div>
-        <!-- Q-Fuel : prévu dans le schéma mais pas encore envoyé par le jeu (LIVE 4.10) → s'active seul dès qu'il arrive -->
-        <div v-if="has(FLI + 'quantum_fuel')" class="bar">
-          <span class="num">{{ fuelPct(num(FLI + 'quantum_fuel')) }} %</span>
-          <SegBar :value="num(FLI + 'quantum_fuel')" :segments="12" vertical />
-          <span class="lbl">Q-Fuel</span>
-        </div>
-        <div v-else class="bar off">
-          <span class="num">— %</span>
-          <SegBar :value="0" :segments="12" vertical alert="none" />
-          <span class="lbl">Q-Fuel</span>
-          <span class="soon">coming soon</span>
-        </div>
-      </div>
-      <GMeter :g="gCur" :limit="gMax" :speed="Math.abs(speed)" />
+    <!-- au milieu de la 1re rangée : vaisseau et boucliers (ShipShields), coque, carburants -->
+    <MfdPanel class="shields" title="Ship status" source="shields · health · fuel" tab="SHIP STATUS">
+      <HullPanel />
     </MfdPanel>
 
 
@@ -259,9 +245,12 @@ const role = computed(() => {
       <Diagnostics />
     </MfdPanel>
 
-    <MfdPanel class="full ghost" title="Hull · shields · quantum" source="vehicle.health · shields · quantum_fuel" tab="DAMAGE">
-      <span class="q">NOT RECEIVED</span>
-      <p>These fields exist in the schema but the game does not send them yet (LIVE 4.10).</p>
+    <!-- 5.0+ : voyage quantique, contrat suivi (champs reçus depuis la 5.0 LIVE) -->
+    <MfdPanel class="wide" title="Quantum travel" source="vehicle.state.quantum_travel" tab="QUANTUM">
+      <QuantumPanel />
+    </MfdPanel>
+    <MfdPanel class="full" title="Contract" source="actor.state.tracked_contract" tab="CONTRACT">
+      <ContractPanel />
     </MfdPanel>
   </section>
 </template>
@@ -318,8 +307,8 @@ const role = computed(() => {
 }
 
 // Disposition, choisie par viewport.ts (classe cols-N sur <html>, voir son tableau) :
-//  - 3 colonnes : Flight | Propulsion | (Annunciators au-dessus de Pilot) ;
-//  - 2 colonnes : Flight | Propulsion, puis Annunciators | Pilot côte à côte sur toute la largeur ;
+//  - 3 colonnes : Flight | Ship status | (Annunciators au-dessus de Pilot) ;
+//  - 2 colonnes : Flight | Ship status, puis Annunciators | Pilot côte à côte sur toute la largeur ;
 //  - 1 colonne  : tout empilé.
 // Diagnostics toujours sur toute la largeur. Le nombre de colonnes de .flight vient de base.scss (.screens).
 .flight > .full {
@@ -328,7 +317,7 @@ const role = computed(() => {
 
 .side {
   display: grid;
-  // Pilot à sa hauteur utile, Annunciators prend le reste : la colonne s'aligne sur Flight / Propulsion
+  // Pilot à sa hauteur utile, Annunciators prend le reste : la colonne s'aligne sur Flight / Shields and hull
   // sans imposer deux moitiés égales (qui allongeaient toute la rangée et laissaient du vide dans Pilot)
   grid-template-rows: 1fr auto;
   gap: 14px;
@@ -346,10 +335,9 @@ const role = computed(() => {
   gap: 10px; // entre les jauges et la ligne coeur / O2 / siège
 }
 
-// Propulsion : jauges carburant et G-meter regroupés au centre (pas étirés sur la hauteur de la rangée)
-.prop :deep(.body) {
+// boucliers : centrés dans la hauteur de la rangée
+.shields :deep(.body) {
   align-content: center;
-  gap: 10px;
 }
 
 // trois valeurs côte à côte, libellé collé à la valeur
@@ -395,6 +383,7 @@ const role = computed(() => {
 .cm {
   display: grid;
   grid-template-columns: auto auto;
+  padding-right: 8px; // chiffres décollés du bord du panneau
   align-content: center;
   justify-content: start;
   gap: 6px 8px;
@@ -411,6 +400,12 @@ const role = computed(() => {
     color: var(--text);
     font-size: 14px;
     text-align: right;
+  }
+
+  // G-meter : sur les deux colonnes, séparé des leurres par un petit écart
+  .gm {
+    grid-column: 1 / -1;
+    margin-top: 4px;
   }
 }
 
@@ -433,7 +428,7 @@ const role = computed(() => {
   letter-spacing: 0.14em;
   text-align: center;
 
-  // rouge plein : se voit même en Arena Commander (interface déjà rouge)
+  // rouge plein : se voit même quand l'interface est teintée (alerte, verrou)
   &.danger {
     border-color: var(--red);
     background: var(--red);
@@ -476,20 +471,7 @@ const role = computed(() => {
   }
 }
 
-// H-Fuel / Q-Fuel alignés par le haut : la ligne « coming soon » sous Q-Fuel ne décale pas sa jauge
-.bars {
-  align-items: flex-start;
-}
 
-.off {
-  opacity: 0.4;
-}
-
-.soon {
-  @include label;
-  font-size: 8px;
-  letter-spacing: 0.08em;
-}
 
 .tape,
 .cols {
@@ -502,28 +484,12 @@ const role = computed(() => {
   color: var(--red);
 }
 
-.ghost {
-  opacity: 0.55;
-
-  .q {
-    color: var(--cyan-dim);
-    font: 600 30px var(--font-num);
-    letter-spacing: 0.1em;
-  }
-
-  p {
-    margin: 0;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-}
 
 .sinking {
   color: var(--amber);
 }
 
-// ---- Téléphone : barres plus courtes, Propulsion sur deux colonnes, panneau « non reçu » masqué ----
+// ---- Téléphone : barres plus courtes ----
 @include phone {
   .top {
     --vbar-h: 90px;
@@ -534,16 +500,6 @@ const role = computed(() => {
 
   .pair > * {
     width: 46px;
-  }
-
-  // barres H-Fuel / Q-Fuel à gauche, G-meter à droite
-  .prop :deep(.body) {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-  }
-
-  .prop .bars {
-    gap: 8px;
   }
 
   .warns {
@@ -559,9 +515,5 @@ const role = computed(() => {
     gap: 8px;
   }
 
-  // ne montre que des champs que le jeu n'envoie pas : inutile sur un petit écran
-  .ghost {
-    display: none;
-  }
 }
 </style>

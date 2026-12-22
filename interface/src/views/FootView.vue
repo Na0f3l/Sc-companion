@@ -10,6 +10,7 @@ import HudIcon from '@/components/HudIcon.vue'
 import ArcMeter from '@/components/ArcMeter.vue'
 import SpectrumDial from '@/components/SpectrumDial.vue'
 import BodyInjuries from '@/components/BodyInjuries.vue'
+import ContractPanel from '@/components/ContractPanel.vue'
 
 const fr = new Intl.NumberFormat('en-US')
 const V = `${ACT}vitals.`
@@ -22,12 +23,19 @@ const heart = computed(() => num(V + 'heart_rate'))
 const o2 = computed(() => num(V + 'oxygen.current') / (num(V + 'oxygen.max', 1) || 1))
 // intoxication_level : absent quand il vaut 0 (le jeu n'envoie pas les zéros). Échelle supposée 0 → 100.
 const intox = computed(() => clamp01(num(V + 'intoxication_level') / 100))
-// Prévu par le schéma (int32) mais jamais envoyé en LIVE 4.10, même drogué en jeu (capture brute du 2026-11-23).
-// Tuile grisée « coming soon » tant que le champ n'a jamais été reçu ; dès qu'il arrive, elle s'active seule.
+// Prévu par le schéma (int32) mais jamais envoyé en LIVE 4.10, même drogué en jeu (capture brute du 2026-11-23) ;
+// toujours dans le schéma 5.0, pas encore vu (rien consommé pendant les captures du 2026-12-19).
+// Tuile grisée « coming soon » tant que le champ n'a jamais été reçu ; dès qu'il arrive, elle s'active seule, et
+// le reste (mémorisé dans le navigateur) : retombé à 0, le jeu ne l'envoie plus, mais la tuile affiche 0 %.
 const intoxPct = computed(() => Math.round(intox.value * 100))
-const intoxSeen = ref(false)
+const SEEN_KEY = 'scc.intoxSeen'
+const intoxSeen = ref(localStorage.getItem(SEEN_KEY) === '1')
 watchEffect(() => {
-  if (has(V + 'intoxication_level')) intoxSeen.value = true
+  if (!intoxSeen.value && has(V + 'intoxication_level')) {
+    intoxSeen.value = true
+    localStorage.setItem(SEEN_KEY, '1')
+    console.info('[SC Companion] intoxication_level received:', num(V + 'intoxication_level')) // échelle à confirmer
+  }
 })
 
 // ---- Environnement ----
@@ -123,6 +131,11 @@ const loco = computed(() => LOCO[str(`${ACT}state.locomotion`).replace('ACTOR_LO
         <span><span class="num big">{{ fr.format(Number(str(ACT + 'state.uec_balance', '0'))) }}</span><span class="unit">aUEC</span></span>
       </div>
       <div class="row"><span class="lbl">Movement</span><span class="state">{{ loco }}</span></div>
+    </MfdPanel>
+
+    <!-- contrat suivi dans le mobiGlas (5.0+) -->
+    <MfdPanel class="wide" title="Contract" source="actor.state.tracked_contract" tab="CONTRACT">
+      <ContractPanel />
     </MfdPanel>
   </section>
 </template>

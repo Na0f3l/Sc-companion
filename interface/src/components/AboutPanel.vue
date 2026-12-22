@@ -21,6 +21,7 @@ const CREDITS = [
   { what: 'Telemetry schema', who: 'Sokren — sc-telemetry-deck', url: 'https://github.com/Sokren/sc-telemetry-deck', note: 'pioneering work on the game\'s telemetry interface (the schema itself is read from your game install)' },
   { what: 'Ship data', who: 'Star Citizen Wiki API', url: 'https://api.star-citizen.wiki', note: 'names, speeds, rotation rates, fuel' },
   { what: 'Ship accelerations', who: 'SPViewer', url: 'https://www.spviewer.eu', note: 'community-measured G values' },
+  { what: 'Ship top views', who: 'FleetYards', url: 'https://fleetyards.net', note: 'shield monitor; renders of CIG models, downloaded to your PC on first use, never bundled' },
   { what: 'Crafting blueprints', who: 'Star Citizen Wiki API', url: 'https://api.star-citizen.wiki', note: 'recipes, materials and crafting times (Mining › Craft), CC BY-NC-SA 4.0' },
   { what: 'Commodity prices', who: 'UEX Corp', url: 'https://uexcorp.space', note: 'community-reported sell prices, inventory and demand (Mining › Market and Cargo)' },
   { what: 'Critical alert sound', who: 'Lyubomir Ikonomov — Freesound', url: 'https://freesound.org/s/787777/', note: '“warning”' },
@@ -81,8 +82,9 @@ const LIBS = [
         Roberts Space Industries® and Cloud Imperium® are trademarks of Cloud Imperium Rights LLC.
       </li>
       <li>
-        <b>Read-only.</b> The app only reads the game's telemetry interface, its log file and Windows performance
-        counters. It never modifies the game, its files or its memory.
+        <b>Read-only by default.</b> The app reads the game's telemetry interface, its log file and Windows performance
+        counters. The Command panel, off until you turn it on, sends the button you tap through the game's official
+        telemetry interface. The app never modifies the game's files or its memory.
       </li>
       <li>
         <b>Your data stays on your PC.</b> Nothing is sent anywhere. The only requests to the internet fetch public

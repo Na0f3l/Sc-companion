@@ -193,7 +193,7 @@ export function createGameLogReader(gameDir: () => string, onEvent?: (e: LogEven
     const since = Date.now() - EVENT_WINDOW_MS
     EVENT_LINE_RX.lastIndex = 0
     for (let found = EVENT_LINE_RX.exec(lines); found; found = EVENT_LINE_RX.exec(lines)) {
-      const line = found[0]
+      const line = own(found[0]) // tout ce qu'on garde (identifiants, noms) en est extrait : voir own()
       let m: RegExpMatchArray | null
       if ((m = line.match(LOGIN_RX)) && line.includes('AccountLoginCharacterStatus_Character')) {
         me = { id: m[1]!, name: m[2]! }
@@ -291,6 +291,10 @@ export function createGameLogReader(gameDir: () => string, onEvent?: (e: LogEven
   // Lecture par morceaux de 1 Mo dans un tampon réutilisé : au premier passage (8 Mo de log), pas de tampon ni de
   // chaîne de 8 à 16 Mo qui resteraient en mémoire jusqu'à un grand nettoyage de V8 (rare : le tas est petit)
   const CHUNK = 1 << 20
+  // Copie autonome d'un morceau de texte. V8 ne copie pas un slice / match : il pointe dans la chaîne d'origine
+  // et la garde en vie. Sans copie, chaque identifiant gardé (myItems, contracts, wrecks, me) retenait son morceau
+  // de 1 Mo du log entier : plusieurs Mo de plus à mesure que la partie et le Game.log s'allongent.
+  const own = (s: string): string => (' ' + s).slice(1)
   let chunkBuf: Buffer | null = null
   function readChunk(fd: number, start: number, end: number): string {
     chunkBuf ??= Buffer.allocUnsafe(CHUNK)
@@ -324,7 +328,7 @@ export function createGameLogReader(gameDir: () => string, onEvent?: (e: LogEven
         const text = rest + readChunk(fd, pos, end)
         pos = end
         const cut = text.lastIndexOf('\n')
-        rest = cut >= 0 ? text.slice(cut + 1) : text
+        rest = own(cut >= 0 ? text.slice(cut + 1) : text)
         if (cut >= 0) readLines(text.slice(0, cut))
       }
     } finally {

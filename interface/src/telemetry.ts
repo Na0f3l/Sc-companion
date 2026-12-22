@@ -10,6 +10,11 @@ export type Value = string | number | boolean
 type Msg =
   | { type: 'snapshot'; source: string; data: Record<string, Value> }
   | { type: 'patch'; set: Record<string, Value>; del: string[] }
+  | Reply
+/** Réponses au panneau Command (commands.ts), envoyées seulement à l'écran qui a demandé. */
+export type Reply =
+  | { type: 'actions'; actions: Record<string, boolean> }
+  | { type: 'action'; id: number; status: string; message?: string }
 
 export const tm = reactive<Record<string, Value>>({})
 export const link = ref<'connecting' | 'online' | 'offline'>('connecting')
@@ -26,6 +31,30 @@ export const ACT = 'actor.'
 export const VEH = 'vehicle.state.'
 export const FLI = 'vehicle.state.flight.instruments.'
 export const WPN = 'weapons.'
+
+// ---- Mode du poste occupé (actor.state.operator_mode, 5.0+) ----
+// Le service envoie le nom de l'enum du schéma (ACTOR_OPERATOR_MODE_…), mais le jeu ne respecte pas ses propres
+// noms : constaté le 2026-12-19 sur un Vulture, le mode salvage arrive en valeur 4 (« TURRET » dans l'enum), pas 11
+// (« SALVAGE »). On se fie aux valeurs vues en jeu ; à compléter au fil des captures (minage à vérifier).
+// Absent = à pied / pas de poste (valeur 0, non envoyée).
+export type OperatorMode = 'inactive' | 'flight' | 'combat' | 'salvage' | 'missile' | 'scanning' | 'mining' | 'quantum' | 'refuel' | 'other'
+const OPERATOR: Record<string, OperatorMode> = {
+  INACTIVE: 'inactive',
+  FLIGHT: 'flight',
+  COMBAT: 'combat', // valeur 3 : aux commandes, mode armes (vu au décollage)
+  TURRET: 'salvage', // valeur 4 : mode salvage du Vulture (vu en jeu ; sur un vaisseau à tourelle, à vérifier)
+  MISSILE: 'missile',
+  SCANNING: 'scanning',
+  MINING: 'mining', // valeur 7 d'après l'enum : pas encore vu en jeu
+  QUANTUM_NAVIGATION: 'quantum', // valeur 8 : vu en jeu
+  REFUEL: 'refuel',
+  SALVAGE: 'salvage',
+}
+export function operatorMode(): OperatorMode | null {
+  const v = str(`${ACT}state.operator_mode`)
+  if (!v) return null
+  return OPERATOR[v.replace('ACTOR_OPERATOR_MODE_', '')] ?? 'other'
+}
 
 // ---- Voyants du vaisseau (annunciators) ----
 // Le jeu a 7 états : non spécifié, normal, éteint, mineur (fixe / clignotant), majeur (fixe / clignotant).
@@ -71,6 +100,7 @@ export function connect(): void {
   sock.onmessage = (e) => {
     if (ws !== sock) return
     const msg = JSON.parse(e.data as string) as Msg
+    if (msg.type === 'action' || msg.type === 'actions') return replyTo?.(msg)
     if (msg.type === 'snapshot') {
       for (const k of Object.keys(live)) delete live[k]
       Object.assign(live, msg.data)
@@ -103,6 +133,15 @@ export function connect(): void {
   }
 }
 
+// Panneau Command : envoi d'un message au service, et un seul destinataire pour ses réponses
+let replyTo: ((msg: Reply) => void) | undefined
+export const onReply = (fn: (msg: Reply) => void): void => void (replyTo = fn)
+export function sendRaw(msg: object): boolean {
+  if (demo.value || ws?.readyState !== WebSocket.OPEN) return false
+  ws.send(JSON.stringify(msg))
+  return true
+}
+
 /**
  * Change un réglage commun du service (service/src/config.ts), ex. { leakRate: 120 }. Appliqué tout de suite ici
  * (clé cfg.* de l'état) pour que le champ réagisse sans attendre ; le service le renvoie ensuite à tous les écrans.
@@ -122,6 +161,26 @@ export function sendGameDir(action: 'browse' | 'auto'): boolean {
   ws.send(JSON.stringify({ type: 'gameDir', action }))
   return true
 }
+
+/**
+ * Passphrase de télémétrie du jeu (service/src/passphrase.ts) : '' = revenir à celle du profil du jeu.
+ * Le service ne renvoie jamais la valeur, seulement cfg.passphrase_manual et svc.passphrase (provenance).
+ */
+export function sendPassphrase(value: string): boolean {
+  if (demo.value || ws?.readyState !== WebSocket.OPEN) return false
+  ws.send(JSON.stringify({ type: 'config', passphrase: value }))
+  return true
+}
+
+/** Nouvel essai de connexion au jeu tout de suite (passphrase relue dans le profil du jeu). */
+export function sendReconnect(): boolean {
+  if (demo.value || ws?.readyState !== WebSocket.OPEN) return false
+  ws.send(JSON.stringify({ type: 'telemetry', action: 'reconnect' }))
+  return true
+}
+
+/** Même règle que le jeu : jusqu'à 128 caractères ASCII imprimables, sans espace au début ni à la fin. */
+export const validPassphrase = (v: string): boolean => /^[\x21-\x7e]([\x20-\x7e]{0,126}[\x21-\x7e])?$/.test(v)
 
 /** Allume la télémétrie du jeu (variable GRPC_CLIENT_SERVER_ENABLED du compte Windows, service/src/grpcenv.ts). */
 export function sendEnableTelemetry(): boolean {

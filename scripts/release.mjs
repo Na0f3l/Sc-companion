@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { stripTypeScriptTypes } from 'node:module'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const OUT = path.join(ROOT, 'release')
@@ -24,6 +25,23 @@ const npm = (args, cwd) => (process.platform === 'win32' ? run('cmd.exe', ['/d',
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'))
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: 'inherit' })
 const step = (msg) => console.log(`\n▸ ${msg}`)
+
+// Service livré en JavaScript : les types sont retirés ici, une fois, au lieu de l'être par Node à chaque lancement.
+// Un seul fichier .ts suffit à faire charger à Node son retireur de types (amaro, WebAssembly) : ~12 Mo de mémoire
+// privée en plus, pendant toute la vie du service. Les espaces remplacent les types : lignes et colonnes inchangées
+// (les erreurs du journal pointent au même endroit que dans les sources). Imports relatifs './x.ts' → './x.js'.
+function stripService(src, out) {
+  process.removeAllListeners('warning') // stripTypeScriptTypes est « expérimental » : avertissement sans intérêt ici
+  for (const f of fs.readdirSync(src, { recursive: true })) {
+    const file = path.join(src, f)
+    if (!f.endsWith('.ts') || f.endsWith('.test.ts') || fs.statSync(file).isDirectory()) continue
+    const js = stripTypeScriptTypes(fs.readFileSync(file, 'utf8'))
+      .replace(/((?:from|import)\s*\(?\s*['"])(\.{1,2}\/[^'"]+)\.ts(['"])/g, '$1$2.js$3')
+    if (/['"]\.{1,2}\/[^'"]+\.ts['"]/.test(js)) throw new Error(`${f}: a relative .ts path is left after stripping`)
+    fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true })
+    fs.writeFileSync(path.join(out, f.slice(0, -3) + '.js'), js)
+  }
+}
 
 // ---- Version ----------------------------------------------------------------------
 const version = readJson(path.join(ROOT, 'interface', 'package.json')).version
@@ -78,7 +96,7 @@ fs.copyFileSync(path.join(CACHE, inner, 'node.exe'), path.join(app, 'node', 'nod
 fs.copyFileSync(path.join(CACHE, inner, 'LICENSE'), path.join(app, 'node', 'LICENSE'))
 
 const copy = (rel, to = rel) => fs.cpSync(path.join(ROOT, rel), path.join(app, to), { recursive: true })
-copy('service/src')
+stripService(path.join(ROOT, 'service', 'src'), path.join(app, 'service', 'src'))
 copy('service/package.json')
 copy('service/package-lock.json')
 copy('interface/dist')
@@ -95,7 +113,7 @@ npm(['ci', '--omit=dev', '--no-audit', '--no-fund'], path.join(app, 'service'))
 
 // ---- Contrôle : le service démarre avec le Node livré -------------------------------
 step('Smoke test')
-const out = execFileSync(path.join(app, 'node', 'node.exe'), ['-e', "import('./src/access.ts').then(() => console.log('ok'))"], {
+const out = execFileSync(path.join(app, 'node', 'node.exe'), ['-e', "import('./src/access.js').then(() => console.log('ok'))"], {
   cwd: path.join(app, 'service'),
   env: { ...process.env, SCC_DATA_DIR: path.join(CACHE, 'smoke-data') },
   encoding: 'utf8',

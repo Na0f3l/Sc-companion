@@ -63,7 +63,10 @@ static class Launcher
             Directory.CreateDirectory(data);
             string log = Path.Combine(data, "service.log");
             // cmd /c pour envoyer la sortie dans le journal : un tube vers ce lanceur casserait à sa fermeture
-            var psi = new ProcessStartInfo("cmd.exe", "/d /c \"\"" + node + "\" src\\index.ts" + extra + " > \"" + log + "\" 2>&1\"")
+            // version publiée : service en JavaScript (types retirés par release.mjs, moins de mémoire) ;
+            // copie de développement : les sources TypeScript
+            string entry = File.Exists(Path.Combine(dir, @"service\src\index.js")) ? @"src\index.js" : @"src\index.ts";
+            var psi = new ProcessStartInfo("cmd.exe", "/d /c \"\"" + node + "\" " + entry + extra + " > \"" + log + "\" 2>&1\"")
             {
                 WorkingDirectory = Path.Combine(dir, "service"),
                 UseShellExecute = false,

@@ -35,12 +35,20 @@ interface Settings {
   alerts: Record<AlertGroup, boolean>
   sound: Record<AlertGroup, boolean> // son de chaque alerte, indépendant de son affichage
   components: Record<ComponentKey, boolean>
+  screen: 'monitor' | 'command' // panneau ouvert : affichage, ou commandes envoyées au jeu (CommandView.vue)
+  command: CommandSettings // touches du panneau Command
   keepAwake: boolean // garder l'écran allumé (wakelock.ts)
   ram: RamSettings // seuils des alertes mémoire (panneau de la bande RAM, MemoryBar.vue)
   mining: MiningSettings // Mining Signature Finder (MiningPanel.vue)
   market: MarketSettings // prix de revente UEX et route de revente (MarketView.vue, RouteList.vue)
   craft: CraftSettings // liste de fabrication (CraftView.vue)
   migrations: string[] // changements de valeur par défaut déjà appliqués à ces réglages (voir load)
+}
+
+/** Panneau Command : actions du jeu mises en favori, et masquées de leur page (par appareil). */
+export interface CommandSettings {
+  fav: string[]
+  hidden: string[]
 }
 
 /** Seuils des alertes mémoire. Engagement système en % de la limite ; jeu en Go (0 = pas d'alerte). */
@@ -100,6 +108,8 @@ const DEFAULTS: Settings = {
   components: Object.fromEntries(COMPONENT_ALERTS.map((c) => [c.key, c.key !== 'thr'])) as Record<ComponentKey, boolean>,
   // activé d'office sur écran tactile (téléphone, tablette) ; sur PC l'écran sert déjà au jeu
   keepAwake: window.matchMedia('(pointer: coarse)').matches,
+  screen: 'monitor',
+  command: { fav: [], hidden: [] },
   ram: { ...RAM_DEFAULTS },
   mining: structuredClone(MINING_DEFAULTS),
   market: structuredClone(MARKET_DEFAULTS),
@@ -127,6 +137,7 @@ function load(): Settings {
       alerts: { ...DEFAULTS.alerts, ...saved.alerts },
       sound: { ...DEFAULTS.sound, ...saved.sound },
       components: { ...DEFAULTS.components, ...saved.components },
+      command: { fav: [...(saved.command?.fav ?? [])], hidden: [...(saved.command?.hidden ?? [])] },
       ram: { ...DEFAULTS.ram, ...saved.ram },
       mining: { ...structuredClone(MINING_DEFAULTS), ...saved.mining },
       market: { ...structuredClone(MARKET_DEFAULTS), ...saved.market },

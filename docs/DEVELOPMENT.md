@@ -8,7 +8,7 @@ Requires Node 24 (TypeScript runs natively, no build step for the service).
 
 | Folder | Role |
 |---|---|
-| `service/` | Node service: reads the game's gRPC telemetry (read-only) or replays a capture, reads Game.log, measures memory / CPU / GPU, records sessions, and serves the interface. Pushes changes to the screens over WebSocket (5 Hz max, only changed values, fully paused when no screen is connected). |
+| `service/` | Node service: reads the game's gRPC telemetry, sends the commands of the Command panel, or replays a capture, reads Game.log, measures memory / CPU / GPU, records sessions, and serves the interface. Pushes changes to the screens over WebSocket (5 Hz max, only changed values, fully paused when no screen is connected). |
 | `interface/` | Vue 3 + Vite + TypeScript + SCSS: HUD-style screens (flight, character), full-screen alerts with sound. |
 | `scripts/` | `release.mjs`: builds the portable zip. |
 | `launcher/` | `Launcher.cs`: source of `SC Companion.exe`. |
@@ -38,15 +38,19 @@ Set the version in `interface/package.json`, then run `node scripts/release.mjs`
 
 **Game telemetry switch.** The game only opens its telemetry server when `GRPC_CLIENT_SERVER_ENABLED=true` is set. The *Enable game telemetry* button writes it to the user's environment (`HKCU\Environment`, no admin rights) and notifies Windows (`service/src/grpcenv.ts`).
 
+**Telemetry passphrase (5.0 LIVE and later).** The game rejects clients that do not send `authorization: Bearer <passphrase>` (`UNAUTHENTICATED`). When the player has not set one, the game generates it and stores it in its profile (`userient0Profilesdefaultttributes.xml`, attribute `GameTelemetryPassphrase`). The service reads it there on every (re)connection, so a passphrase regenerated in the game options is picked up on the next retry; a passphrase pasted in the menu (kept in `config.json`) takes precedence (`service/src/passphrase.ts`). The value is never broadcast to the screens, only its source (`svc.passphrase`) and the result (`svc.telemetry`: `wrong passphrase`, `passphrase needed`…). The tools in `telemetrie/` read it the same way, or take `--pass`. Since 5.0 the server itself is switched on in-game (Options › Comms, FOIP, VR & Head Tracking › *Game Telemetry*, profile attribute `GameTelemetryEnabled`, cvar `server.game.telemetry.enabled`); *Game Telemetry Debug Info* (`GameTelemetryDebugInfo`) adds `game.debug`. The service reports both (`svc.game_option`, `svc.game_debug`) and the waiting screen points to the option instead of the Windows variable. Official reference: developers.robertsspaceindustries.com/sc/sdk (protos in github.com/cig-oss/starcitizen-sdk).
+
 **Memory leak detection.** The service samples the game's private memory every 2 s. A leak is flagged when the 15-second slope stays at or above 100 MB/s for 45 s (both adjustable), and cleared after 60 s of calm. System memory alerts default to 65 % (warning) and 75 % (critical) of the Windows commit limit, adjustable from the memory band.
 
-**Mobile access.** The PC always has access. Other devices need the key from the Mobile connect QR code (`?k=…`), which is then kept in a cookie (`service/src/access.ts`). It's deliberately light protection: the service can't control the game and knows no credentials.
+**Mobile access.** The PC always has access. Other devices need the key from the Mobile connect QR code (`?k=…`), which is then kept in a cookie (`service/src/access.ts`). Anyone holding that key can also send commands once the Command panel is turned on.
 
 **Footprint.** Measured on the developer's PC during play: the service uses ~59 MB of private memory, ~1 % of one CPU core, and ~0.3 KB/s of network per connected screen. The screens themselves run in your browser.
 
 ## What the game sends (LIVE 4.10)
 
 **Received:** health, hunger, thirst, temperature, heart rate, O₂, environment, balance, speed, H-fuel, boost, G (total), radar altitude, heading, vertical speed, warning lights, landing gear, IFCS, power, weapons, countermeasures.
+
+**Commands (Command panel).** `ListTriggerableActions` and `TriggerGameAction`, 5.0 and later, with *Game Telemetry Actions* on in the game. Off by default in the app (`commands` in `config.json`), and can only be turned on from the PC. The service (`service/src/actions.ts`, tested) forwards an action only if it is in the game's own list, one per tap, and requires a confirmation (long press) for eject, self destruct, emergency exit and jettison. The WebSocket refuses pages from other sites (`service/src/access.ts`). Lit buttons reflect the game's telemetry; it doesn't report the flashlight or the helmet, so the service remembers the last command (`cmd.*`) and a long press corrects it. The button catalog is in `interface/src/commands.ts`; `node telemetrie/tools/list-actions.mjs` prints what the running game accepts.
 
 **In the schema but never sent:** Q-fuel, hull, shields, flight mode, events, force feedback. No motion vectors either, so there's no reverse, drift or per-axis G. After a game update, you can check this with `npm run raw` in `telemetrie/`.
 

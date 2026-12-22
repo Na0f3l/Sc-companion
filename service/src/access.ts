@@ -3,10 +3,13 @@
 // première visite, le service le garde dans un cookie et renvoie à l'adresse sans jeton : les visites suivantes
 // (favori, page rechargée) passent toutes seules.
 //
-// Protection volontairement légère : le service ne commande pas le jeu et ne connaît aucun identifiant. Le jeton
-// évite seulement qu'un inconnu sur le même Wi-Fi (hôtel, colocation…) voie l'écran ou supprime les sessions.
+// Le jeton évite qu'un inconnu sur le même Wi-Fi (hôtel, colocation…) voie l'écran, supprime les sessions ou envoie
+// des commandes au jeu (panneau Command). Côté PC, le WebSocket refuse aussi les pages d'autres sites : sans contrôle
+// de l'origine, n'importe quel site ouvert dans le navigateur du PC pourrait s'y connecter.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import type http from 'node:http'
 import { DATA_DIR } from './paths.ts'
@@ -33,8 +36,16 @@ function loadToken(): string {
 /** Jeton à mettre dans l'adresse du QR code. */
 export const TOKEN = loadToken()
 
+// Adresse demandée : localhost, une IP ou le nom du PC. Un domaine étranger qui pointe vers 127.0.0.1 (DNS rebinding)
+// n'est pas le PC.
+function hostOk(req: http.IncomingMessage): boolean {
+  const host = (req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase()
+  return host === 'localhost' || net.isIP(host) !== 0 || host === os.hostname().toLowerCase()
+}
+
 /** Requête venue du PC lui-même (boucle locale, ou une de ses propres adresses). */
-function isLocal(req: http.IncomingMessage): boolean {
+export function isLocal(req: http.IncomingMessage): boolean {
+  if (!hostOk(req)) return false
   const from = req.socket.remoteAddress ?? ''
   return from === req.socket.localAddress || from === '127.0.0.1' || from === '::1' || from === '::ffff:127.0.0.1'
 }
@@ -43,8 +54,15 @@ function cookieOk(req: http.IncomingMessage): boolean {
   return (req.headers.cookie ?? '').split(';').some((c) => c.trim() === `${COOKIE}=${TOKEN}`)
 }
 
-/** Connexion WebSocket autorisée ? (le navigateur envoie le cookie avec la demande de connexion) */
+/** Appareil autorisé : le PC, ou un appareil qui a le cookie. */
 export const allowed = (req: http.IncomingMessage): boolean => isLocal(req) || cookieOk(req)
+
+/** Connexion WebSocket : appareil autorisé, et page servie par SC Companion (Origin = Host ; absent hors navigateur). */
+export function allowedWs(req: http.IncomingMessage): boolean {
+  const origin = req.headers.origin
+  if (origin !== undefined && origin.replace(/^https?:\/\//, '') !== req.headers.host) return false
+  return allowed(req)
+}
 
 const DENIED = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SC Companion</title><body style="font:16px system-ui;background:#0b1418;color:#cfe;padding:24px;max-width:32em">

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
+import { passphraseMetadata } from './passphrase.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -52,10 +53,11 @@ const def = protoLoader.loadSync(path.join(root, 'proto', 'sc_telemetry.proto'),
 });
 const pkg = grpc.loadPackageDefinition(def).sc.game.telemetry.v1;
 const client = new pkg.GameTelemetryService(ADDR, grpc.credentials.createInsecure());
+const META = passphraseMetadata(args); // 5.0 LIVE : passphrase exigée par le jeu
 
 function listActions() {
   return new Promise((resolve) => {
-    client.ListTriggerableActions({}, { deadline: Date.now() + 3000 }, (err, res) => {
+    client.ListTriggerableActions({}, META, { deadline: Date.now() + 3000 }, (err, res) => {
       if (err) resolve({ ok: false, code: grpc.status[err.code] ?? err.code, msg: err.details });
       else resolve({ ok: true, actions: res.actions ?? [] });
     });
@@ -69,7 +71,7 @@ function stream() {
     const frames = [];
     let total = 0;
     let firstAt = 0;
-    const call = client.TelemetryStream({});
+    const call = client.TelemetryStream({}, META);
 
     const stop = (reason) => {
       clearTimeout(timer);
@@ -115,7 +117,7 @@ log('✓ Port ouvert.');
 
 const la = await listActions();
 if (la.ok) log(`✓ ListTriggerableActions : ${la.actions.length} actions (build 5.0 ou plus récent).`);
-else log(`• ListTriggerableActions indisponible (${la.code}) — normal en 4.10 LIVE.`);
+else log(`• ListTriggerableActions indisponible (${la.code}) — passphrase absente ou fausse (5.0+), ou build 4.10.`);
 
 log(`Ouverture de TelemetryStream pendant ${SECONDS} s… (rien n’arrive tant que le personnage n’est pas spawn)`);
 const r = await stream();
