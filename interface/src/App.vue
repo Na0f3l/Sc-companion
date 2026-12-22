@@ -115,6 +115,8 @@ const shipSearch = (view: string) => view === 'ship' && !tabsLive.value
 const mobile = ref<InstanceType<typeof MobileConnect>>()
 
 const command = computed(() => settings.screen === 'command')
+// touches seules (bouton aux deux flèches de CommandView) : tout le reste de l'interface est caché
+const bare = computed(() => command.value && settings.command.bare)
 const PANELS = [
   { key: 'monitor', label: 'Monitor' },
   { key: 'command', label: 'Command' },
@@ -127,8 +129,8 @@ const TABS = [
 </script>
 
 <template>
-  <main class="page" :class="{ 'in-command': command }">
-    <header class="top">
+  <main class="page" :class="{ 'in-command': command, bare }">
+    <header v-show="!bare" class="top">
       <div class="brand">SC COMPANION</div>
       <div ref="ctxEl" class="ctx" :class="{ info: gameCtx === 'vol' }" aria-live="polite">
         <span class="dot" :class="{ off: link !== 'online' }" />
@@ -201,12 +203,12 @@ const TABS = [
     <SessionsPanel />
     <MiningPanel v-if="mining" @close="mining = false" />
     <AlertOverlay />
-    <MemoryBar />
+    <MemoryBar v-if="!bare" />
 
     <!-- Ligne d'onglets : à gauche les deux panneaux (Monitor affiche le jeu, Command lui envoie des commandes), à droite
          les écrans du panneau ouvert. Monitor : en direct ils suivent le jeu ; aux commandes, Player montre l'état du
          personnage ; en démo, on choisit. Command : ses pages, posées ici par CommandView (Teleport). -->
-    <div class="tabs" :class="{ command }">
+    <div v-show="!bare" class="tabs" :class="{ command }">
       <nav class="group" aria-label="Panels">
         <button
           v-for="p in PANELS"
@@ -275,6 +277,11 @@ const TABS = [
 
   > .command:not(.tabs) {
     flex: 1;
+  }
+
+  // touches seules : plus de bande mémoire en bas
+  &.bare {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   }
 }
 

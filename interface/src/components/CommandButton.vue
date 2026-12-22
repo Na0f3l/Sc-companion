@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { type Cmd, correct, fx, run, stateOf } from '@/commands'
 import CmdIcon from './CmdIcon.vue'
 
-const props = defineProps<{ cmd: Cmd; off: boolean; shape?: 'big' | 'seg' }>()
+const props = defineProps<{ cmd: Cmd; off: boolean; shape?: 'fill' | 'mini' | 'seg' }>()
 const HOLD_MS = { caution: 700, danger: 1500 }
 const state = computed(() => stateOf(props.cmd))
 const guard = computed(() => props.cmd.guard ?? (props.cmd.guardOn && state.value === 'on' ? 'caution' : undefined))
@@ -187,12 +187,51 @@ onBeforeUnmount(cancel)
     color: #ffe3df;
   }
 
-  // touches principales : picto et texte plus grands
-  &.big {
-    font-size: 13px;
+  // remplit sa case (CommandView, grid.ts) : picto et texte à l'échelle de la touche
+  &.fill {
+    height: 100%;
+
+    .face {
+      container-type: size;
+      aspect-ratio: auto;
+      height: 100%;
+      gap: clamp(3px, 5cqmin, 12px);
+      padding: 6px 4px;
+    }
+
+    // « Hold » en haut à gauche : ne touche pas le nom, même sur une touche basse
+    .hint {
+      top: 9px;
+      bottom: auto;
+      left: 12px;
+    }
 
     .icon {
-      width: 42%;
+      width: clamp(20px, 36cqmin, 72px);
+      max-width: none;
+    }
+
+    .name {
+      font-size: clamp(11px, 9.5cqmin, 17px);
+    }
+  }
+
+  // rangée de base : petite touche, hauteur fixe
+  &.mini {
+    --depth: 4px;
+    border-radius: 14px;
+    font-size: 10px;
+    letter-spacing: 0;
+
+    .face {
+      aspect-ratio: auto;
+      height: 50px;
+      gap: 3px;
+      padding: 2px;
+    }
+
+    .icon {
+      width: 20px;
     }
   }
 

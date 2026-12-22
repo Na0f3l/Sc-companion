@@ -45,6 +45,8 @@ export const ICONS = {
 
   // ---- pages (téléphone) et retour
   back: 'M15 4l-8 8 8 8',
+  expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  shrink: 'M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7',
   star: 'M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2-5.6-3.1-5.6 3.1 1.2-6.2L3 9.6l6.3-.8z',
   eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9a3 3 0 1 0 .1 0',
   eyeOff: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM4 3l16 18',

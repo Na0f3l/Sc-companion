@@ -18,7 +18,6 @@ export interface Cmd {
   guard?: 'caution' | 'danger' // appui maintenu exigé : gênant en vol / irréversible
   guardOn?: boolean // appui maintenu seulement pour éteindre
   icon?: IconName
-  big?: boolean // touche principale
   on?: () => State // état lu dans la télémétrie
   mode?: OperatorMode // touche de la barre : ouvre la page de ce mode
   job?: Job // seulement dans un vaisseau de ce métier
@@ -29,9 +28,6 @@ export type State = 'on' | 'off' | 'busy' | undefined
 export interface Section {
   title: string
   cmds: Cmd[]
-  job?: Job // seulement dans un vaisseau de ce métier
-  cols?: 3 | 4
-  wide?: boolean // toute la largeur sur PC
 }
 
 // ---- Métier du vaisseau -------------------------------------------------------------
@@ -74,7 +70,9 @@ const master = (nav: boolean) => (): State => {
   if (m) return is(m.endsWith(nav ? '_NAVIGATION' : '_SCM'))
   return bool(`${VEH}power.powerplants`) ? is((annunciator('qdrv') !== 'off') === nav) : 'off'
 }
-export type PageKey = 'fav' | 'foot' | 'ship' | 'flight' | 'guns' | 'mining' | 'salvage' | 'emotes'
+/** fav, puis fav2, fav3… : les favoris au-delà de 14 ont leur propre écran. */
+export type PageKey = 'fav' | `fav${number}` | 'foot' | 'ship' | 'travel' | 'flight' | 'weapons' | 'turrets' | 'scan' | 'mining' | 'salvage' | 'emotes'
+export const isFav = (k: PageKey): boolean => k.startsWith('fav')
 
 const quantum = (): State => {
   const q = str(`${VEH}quantum_travel.state`)
@@ -89,7 +87,7 @@ export interface Page {
   icon: IconName // remplace le libellé sur téléphone
   seated?: boolean // absent : toujours proposée
   job?: Job // seulement dans un vaisseau de ce métier
-  sections: Section[]
+  cmds: Cmd[]
 }
 // Barre toujours visible aux commandes, sur toutes les pages : SCM / NAV et modes du poste
 export const BAR: Section[] = [
@@ -113,27 +111,31 @@ export const BAR: Section[] = [
     ],
   },
 ]
+// Touches utiles à tout moment du vol, quel que soit le mode : petite rangée fixe sous chaque page, aux commandes.
+// Elles ne sont donc sur aucune page. Le reste est propre à un moment : dans la page de son mode, la plus utile d'abord.
+export const BASE: Cmd[] = [
+  { a: 'v_ifcs_vector_decoupling_toggle', icon: 'decouple', label: 'Decoupled', on: () => is(seated() && !bool(`${VEH}flight.settings.ifcs_coupled.active`)) },
+  { a: 'v_ifcs_toggle_gforce_safety', icon: 'gsafe', label: 'G-safe', on: ifcs('ifcs_g_safe') },
+  { a: 'v_toggle_landing_system', label: 'Landing gear', icon: 'gear', on: deploy('gear') },
+  { a: 'v_vtol_toggle', label: 'VTOL', icon: 'vtol', on: deploy('vtol') },
+  { a: 'v_lights', label: 'Lights', icon: 'lights', on: flag('lights_enabled') },
+  { a: 'v_atc_request', label: 'Call ATC', icon: 'atc' },
+]
+// Un écran par thème, 14 touches au plus : 2 lignes de 7 sur un téléphone en paysage (grid.ts). Emotes à part : elle défile.
 export const PAGES: Page[] = [
-  { key: 'fav', label: 'Favorites', icon: 'star', sections: [] }, // remplie avec les touches étoilées
+  { key: 'fav', label: 'Favorites', icon: 'star', cmds: [] }, // remplie avec les touches étoilées
   {
     key: 'foot',
     label: 'On foot',
     icon: 'person',
     seated: false,
-    sections: [
-      {
-        title: 'Character',
-        wide: true,
-        cols: 3,
-        cmds: [
-          { a: 'toggle_flashlight', label: 'Flashlight', icon: 'torch', big: true, tracked: true },
-          { a: 'toggleEquipHelmet', label: 'Helmet', icon: 'helmet', big: true, tracked: true },
-          { a: 'visor_wipe', label: 'Wipe visor', icon: 'visor', big: true },
-          { a: 'mobiglas', label: 'mobiGlas', icon: 'mobi', big: true },
-          { a: 'v_starmap', label: 'Starmap', icon: 'map', big: true },
-          { a: 'pc_pit_inventory', label: 'Inventory', icon: 'bag', big: true },
-        ],
-      },
+    cmds: [
+      { a: 'toggle_flashlight', label: 'Flashlight', icon: 'torch', tracked: true },
+      { a: 'toggleEquipHelmet', label: 'Helmet', icon: 'helmet', tracked: true },
+      { a: 'visor_wipe', label: 'Wipe visor', icon: 'visor' },
+      { a: 'mobiglas', label: 'mobiGlas', icon: 'mobi' },
+      { a: 'v_starmap', label: 'Starmap', icon: 'map' },
+      { a: 'pc_pit_inventory', label: 'Inventory', icon: 'bag' },
     ],
   },
   {
@@ -141,46 +143,28 @@ export const PAGES: Page[] = [
     label: 'Ship',
     icon: 'ship',
     seated: true,
-    sections: [
-      {
-        title: 'Flight',
-        cols: 4,
-        cmds: [
-          { a: 'v_flightready', label: 'Flight ready', icon: 'ready', guardOn: true, on: () => is(bool(`${VEH}power.powerplants`) && bool(`${VEH}power.engines`)) },
-          { a: 'v_toggle_landing_system', label: 'Landing gear', icon: 'gear', on: deploy('gear') },
-          { a: 'v_toggle_qdrive_engagement', label: 'Engage QT', icon: 'quantum', on: quantum },
-          { a: 'v_atc_request', label: 'Call ATC', icon: 'atc' },
-          { a: 'v_atc_loading_area_request', label: 'Loading area', icon: 'cargo' },
-          { a: 'v_toggle_docking_request', label: 'Docking', icon: 'dock' },
-          { a: 'v_vtol_toggle', label: 'VTOL', icon: 'vtol', on: deploy('vtol') },
-          { a: 'v_light_amplification_toggle', label: 'Night vision', icon: 'night', on: flag('flight.settings.flight_light_amplification') },
-        ],
-      },
-      {
-        title: 'Systems',
-        cols: 4,
-        cmds: [
-          { a: 'v_lights', label: 'Lights', icon: 'lights', on: flag('lights_enabled') },
-          // pas de touches Doors / Door locks : en 5.0 le jeu répond OK à v_*_all_doors et v_*_all_doorlocks sans rien faire
-          { a: 'v_toggle_all_portlocks', label: 'Port locks', icon: 'port' },
-          { a: 'v_power_toggle_shields', label: 'Shields', icon: 'shield', on: flag('power.shield_generators') },
-          { a: 'v_power_toggle_weapons', label: 'Weapons', icon: 'weapon', on: flag('power.weapons') },
-          { a: 'v_power_toggle_thrusters', label: 'Thrusters', icon: 'engine', guard: 'caution', on: flag('power.engines') },
-          { a: 'v_power_toggle', label: 'Main power', icon: 'power', guard: 'caution', on: flag('power.powerplants') },
-          { a: 'v_starmap', label: 'Starmap', icon: 'map' },
-        ],
-      },
-      {
-        title: 'Scanning',
-        cols: 4,
-        wide: true,
-        cmds: [
-          { a: 'v_invoke_ping', icon: 'ping', label: 'Ping', hold: 100 },
-          { a: 'v_scanning_trigger_scan', icon: 'scan', label: 'Scan', hold: 2000 },
-          { a: 'v_dec_scan_focus_level', icon: 'focusDown', label: 'Focus −' },
-          { a: 'v_inc_scan_focus_level', icon: 'focusUp', label: 'Focus +' },
-        ],
-      },
+    cmds: [
+      // pas de touches Doors / Door locks : en 5.0 le jeu répond OK à v_*_all_doors et v_*_all_doorlocks sans rien faire
+      { a: 'v_flightready', label: 'Flight ready', icon: 'ready', guardOn: true, on: () => is(bool(`${VEH}power.powerplants`) && bool(`${VEH}power.engines`)) },
+      { a: 'v_power_toggle', label: 'Main power', icon: 'power', guard: 'caution', on: flag('power.powerplants') },
+      { a: 'v_power_toggle_thrusters', label: 'Thrusters', icon: 'engine', guard: 'caution', on: flag('power.engines') },
+      { a: 'v_power_toggle_shields', label: 'Shields', icon: 'shield', on: flag('power.shield_generators') },
+      { a: 'v_power_toggle_weapons', label: 'Weapons', icon: 'weapon', on: flag('power.weapons') },
+      { a: 'v_toggle_all_portlocks', label: 'Port locks', icon: 'port' },
+      { a: 'v_light_amplification_toggle', label: 'Night vision', icon: 'night', on: flag('flight.settings.flight_light_amplification') },
+    ],
+  },
+  {
+    key: 'travel',
+    label: 'Travel',
+    icon: 'map',
+    seated: true,
+    cmds: [
+      { a: 'v_toggle_qdrive_engagement', label: 'Engage QT', icon: 'quantum', on: quantum },
+      { a: 'v_starmap', label: 'Starmap', icon: 'map' },
+      { a: 'v_atc_loading_area_request', label: 'Loading area', icon: 'cargo' },
+      { a: 'v_toggle_docking_request', label: 'Docking', icon: 'dock' },
+      { a: 'v_transform_cycle', label: 'Transform', icon: 'wings', on: deploy('transformation') },
     ],
   },
   {
@@ -188,51 +172,50 @@ export const PAGES: Page[] = [
     label: 'Flight',
     icon: 'wings',
     seated: true,
-    sections: [
-      {
-        title: 'Flight assists',
-        cmds: [
-          { a: 'v_ifcs_vector_decoupling_toggle', icon: 'decouple', label: 'Decoupled', on: () => is(seated() && !bool(`${VEH}flight.settings.ifcs_coupled.active`)) },
-          { a: 'v_ifcs_toggle_gforce_safety', icon: 'gsafe', label: 'G-safe', on: ifcs('ifcs_g_safe') },
-          { a: 'v_ifcs_proximity_assist_toggle', icon: 'prox', label: 'Proximity', on: ifcs('ifcs_proximity_assist') },
-          { a: 'v_ifcs_gravity_compensation_toggle', icon: 'gravity', label: 'Gravity comp.', on: ifcs('ifcs_gravity_compensation') },
-          { a: 'v_ifcs_wind_compensation_toggle', icon: 'wind', label: 'Wind comp.', on: ifcs('ifcs_wind_compensation') },
-          { a: 'v_ifcs_stability_toggle', icon: 'stability', label: 'Stability', on: ifcs('ifcs_stability') },
-          { a: 'v_flight_advanced_hud_toggle', icon: 'hud', label: 'Advanced HUD', on: () => is(bool(`${VEH}flight.settings.advanced_hud_enabled_${master(true)() === 'on' ? 'nav' : 'scm'}`)) },
-        ],
-      },
-      {
-        title: 'Speed & shape',
-        cmds: [
-          { a: 'v_ifcs_speed_limiter_toggle', icon: 'limiter', label: 'Limiter', on: ifcs('ifcs_speed_limiter') },
-          { a: 'v_ifcs_speed_limiter_down', icon: 'limitDown', label: 'Limit −', hold: 250, longHold: 1500 },
-          { a: 'v_ifcs_speed_limiter_up', icon: 'limitUp', label: 'Limit +', hold: 250, longHold: 1500 },
-          { a: 'v_transform_cycle', label: 'Transform', icon: 'wings', on: deploy('transformation') },
-        ],
-      },
+    cmds: [
+      { a: 'v_ifcs_proximity_assist_toggle', icon: 'prox', label: 'Proximity', on: ifcs('ifcs_proximity_assist') },
+      { a: 'v_ifcs_gravity_compensation_toggle', icon: 'gravity', label: 'Gravity comp.', on: ifcs('ifcs_gravity_compensation') },
+      { a: 'v_ifcs_wind_compensation_toggle', icon: 'wind', label: 'Wind comp.', on: ifcs('ifcs_wind_compensation') },
+      { a: 'v_ifcs_stability_toggle', icon: 'stability', label: 'Stability', on: ifcs('ifcs_stability') },
+      { a: 'v_flight_advanced_hud_toggle', icon: 'hud', label: 'Advanced HUD', on: () => is(bool(`${VEH}flight.settings.advanced_hud_enabled_${master(true)() === 'on' ? 'nav' : 'scm'}`)) },
+      { a: 'v_ifcs_speed_limiter_toggle', icon: 'limiter', label: 'Limiter', on: ifcs('ifcs_speed_limiter') },
+      { a: 'v_ifcs_speed_limiter_down', icon: 'limitDown', label: 'Limit −', hold: 250, longHold: 1500 },
+      { a: 'v_ifcs_speed_limiter_up', icon: 'limitUp', label: 'Limit +', hold: 250, longHold: 1500 },
     ],
   },
   {
-    key: 'guns',
-    label: 'Guns',
+    key: 'weapons',
+    label: 'Weapons',
     icon: 'guns',
     seated: true,
-    sections: [
-      {
-        title: 'Gunnery',
-        wide: true,
-        cmds: [
-          { a: 'v_ifcs_toggle_esp', icon: 'esp', label: 'ESP', on: ifcs('ifcs_esp') },
-          { a: 'v_weapon_gimbals_state_toggle', icon: 'gimbal', label: 'Gimbal lock', on: wpn('gimbals_locked') },
-          { a: 'v_weapon_staggered_fire_toggle', icon: 'stagger', label: 'Staggered fire', on: wpn('staggered_fire') },
-          { a: 'v_weapon_pip_toggle_lead_lag', icon: 'lag', label: 'Lag pips', on: wpn('use_lag_pips') },
-          { a: 'v_enter_remote_turret_1', icon: 'turret', label: 'Turret 1' },
-          { a: 'v_enter_remote_turret_2', icon: 'turret', label: 'Turret 2' },
-          { a: 'v_enter_remote_turret_3', icon: 'turret', label: 'Turret 3' },
-          { a: 'v_ifcs_vector_decoupling_toggle', icon: 'decouple', label: 'Decoupled', on: () => is(seated() && !bool(`${VEH}flight.settings.ifcs_coupled.active`)) },
-          { a: 'v_ifcs_toggle_gforce_safety', icon: 'gsafe', label: 'G-safe', on: ifcs('ifcs_g_safe') },
-        ],
-      },
+    cmds: [
+      { a: 'v_ifcs_toggle_esp', icon: 'esp', label: 'ESP', on: ifcs('ifcs_esp') },
+      { a: 'v_weapon_gimbals_state_toggle', icon: 'gimbal', label: 'Gimbal lock', on: wpn('gimbals_locked') },
+      { a: 'v_weapon_staggered_fire_toggle', icon: 'stagger', label: 'Staggered fire', on: wpn('staggered_fire') },
+      { a: 'v_weapon_pip_toggle_lead_lag', icon: 'lag', label: 'Lag pips', on: wpn('use_lag_pips') },
+    ],
+  },
+  {
+    key: 'turrets',
+    label: 'Turrets',
+    icon: 'turret',
+    seated: true,
+    cmds: [
+      { a: 'v_enter_remote_turret_1', icon: 'turret', label: 'Turret 1' },
+      { a: 'v_enter_remote_turret_2', icon: 'turret', label: 'Turret 2' },
+      { a: 'v_enter_remote_turret_3', icon: 'turret', label: 'Turret 3' },
+    ],
+  },
+  {
+    key: 'scan',
+    label: 'Scan',
+    icon: 'scan',
+    seated: true,
+    cmds: [
+      { a: 'v_invoke_ping', icon: 'ping', label: 'Ping', hold: 100 },
+      { a: 'v_scanning_trigger_scan', icon: 'scan', label: 'Scan', hold: 2000 },
+      { a: 'v_dec_scan_focus_level', icon: 'focusDown', label: 'Focus −' },
+      { a: 'v_inc_scan_focus_level', icon: 'focusUp', label: 'Focus +' },
     ],
   },
   {
@@ -241,20 +224,13 @@ export const PAGES: Page[] = [
     icon: 'mine',
     seated: true,
     job: 'mining',
-    sections: [
-      {
-        title: 'Mining',
-        job: 'mining',
-        wide: true,
-        cmds: [
-          { a: 'v_toggle_mining_laser_type', icon: 'laser', label: 'Laser type' },
-          { a: 'v_mining_use_consumable1', icon: 'canister', label: 'Consumable 1' },
-          { a: 'v_mining_use_consumable2', icon: 'canister', label: 'Consumable 2' },
-          { a: 'v_mining_use_consumable3', icon: 'canister', label: 'Consumable 3' },
-          { a: 'v_mining_use_permanent_modifier', icon: 'chip', label: 'Modifier' },
-          { a: 'v_jettison_volatile_cargo', label: 'Jettison', icon: 'drop', guard: 'danger' },
-        ],
-      },
+    cmds: [
+      { a: 'v_toggle_mining_laser_type', icon: 'laser', label: 'Laser type' },
+      { a: 'v_mining_use_consumable1', icon: 'canister', label: 'Consumable 1' },
+      { a: 'v_mining_use_consumable2', icon: 'canister', label: 'Consumable 2' },
+      { a: 'v_mining_use_consumable3', icon: 'canister', label: 'Consumable 3' },
+      { a: 'v_mining_use_permanent_modifier', icon: 'chip', label: 'Modifier' },
+      { a: 'v_jettison_volatile_cargo', label: 'Jettison', icon: 'drop', guard: 'danger' },
     ],
   },
   {
@@ -263,28 +239,21 @@ export const PAGES: Page[] = [
     icon: 'salvage',
     seated: true,
     job: 'salvage',
-    sections: [
-      {
-        title: 'Salvage',
-        job: 'salvage',
-        wide: true,
-        cmds: [
-          { a: 'v_salvage_focus_all_heads', icon: 'headAll', label: 'All heads' },
-          { a: 'v_salvage_focus_left', icon: 'headLeft', label: 'Left head' },
-          { a: 'v_salvage_focus_right', icon: 'headRight', label: 'Right head' },
-          { a: 'v_salvage_focus_fracture', icon: 'fracture', label: 'Fracture' },
-          { a: 'v_salvage_focus_disintegrate', icon: 'disintegrate', label: 'Disintegrate' },
-          { a: 'v_salvage_cycle_modifiers_focused', icon: 'cycle', label: 'Next modifier' },
-          { a: 'v_salvage_decrease_beam_spacing', icon: 'narrow', label: 'Spacing −' },
-          { a: 'v_salvage_increase_beam_spacing', icon: 'widen', label: 'Spacing +' },
-          { a: 'v_salvage_toggle_beam_spacing_axis', icon: 'axis', label: 'Spacing axis' },
-          { a: 'v_salvage_toggle_gimbal_mode', icon: 'gimbal', label: 'Gimbal mode' },
-          { a: 'v_salvage_reset_gimbal', icon: 'reset', label: 'Reset gimbal' },
-        ],
-      },
+    cmds: [
+      { a: 'v_salvage_focus_all_heads', icon: 'headAll', label: 'All heads' },
+      { a: 'v_salvage_focus_left', icon: 'headLeft', label: 'Left head' },
+      { a: 'v_salvage_focus_right', icon: 'headRight', label: 'Right head' },
+      { a: 'v_salvage_focus_fracture', icon: 'fracture', label: 'Fracture' },
+      { a: 'v_salvage_focus_disintegrate', icon: 'disintegrate', label: 'Disintegrate' },
+      { a: 'v_salvage_cycle_modifiers_focused', icon: 'cycle', label: 'Next modifier' },
+      { a: 'v_salvage_decrease_beam_spacing', icon: 'narrow', label: 'Spacing −' },
+      { a: 'v_salvage_increase_beam_spacing', icon: 'widen', label: 'Spacing +' },
+      { a: 'v_salvage_toggle_beam_spacing_axis', icon: 'axis', label: 'Spacing axis' },
+      { a: 'v_salvage_toggle_gimbal_mode', icon: 'gimbal', label: 'Gimbal mode' },
+      { a: 'v_salvage_reset_gimbal', icon: 'reset', label: 'Reset gimbal' },
     ],
   },
-  { key: 'emotes', label: 'Emotes', icon: 'e_smile', seated: false, sections: [{ title: 'Emotes', cmds: [] }] }, // remplie avec la liste du jeu
+  { key: 'emotes', label: 'Emotes', icon: 'e_smile', seated: false, cmds: [] }, // remplie avec la liste du jeu
 ]
 
 // ---- Actions acceptées par le jeu --------------------------------------------------
@@ -299,42 +268,39 @@ function emotes(): Cmd[] {
     .filter((a) => a.startsWith('emote_'))
     .map((a) => ({ a, icon: emoteIcon(a), label: a === 'emote_atease' ? 'At ease' : a.charAt(6).toUpperCase() + a.slice(7).replace(/_/g, ' ') }))
 }
-const cmdsOf = (p: Page): Cmd[] => (p.key === 'emotes' ? emotes() : p.sections.filter((s) => fits(s.job)).flatMap((s) => s.cmds))
+const cmdsOf = (p: Page): Cmd[] => (p.key === 'emotes' ? emotes() : fits(p.job) ? p.cmds : [])
 
-/** Page ouverte par défaut dans chaque mode ; scan, quantum et ravitaillement ont leurs touches dans Ship. */
+/** Page ouverte par défaut dans chaque mode  ; le ravitaillement n'a pas de touches à lui. */
 export const MODE_PAGE: Partial<Record<OperatorMode, PageKey>> = {
   flight: 'flight',
-  combat: 'guns',
-  missile: 'guns',
+  combat: 'weapons',
+  missile: 'weapons',
   mining: 'mining',
   salvage: 'salvage',
-  scanning: 'ship',
-  quantum: 'ship',
+  scanning: 'scan',
+  quantum: 'travel',
   refuel: 'ship',
 }
-const visible = (list: Section[], all: boolean): Section[] =>
-  list
-    .filter((s) => fits(s.job))
-    .map((s) => ({ ...s, cmds: s.cmds.filter((c) => fits(c.job) && (all || !settings.command.hidden.includes(c.a))) }))
-    .filter((s) => s.cmds.length)
-export const barOf = (all = false): Section[] => visible(BAR, all)
+const shown = (cmds: Cmd[], all: boolean): Cmd[] => cmds.filter((c) => fits(c.job) && (all || !settings.command.hidden.includes(c.a)))
+export const barOf = (all = false): Section[] => BAR.map((s) => ({ ...s, cmds: shown(s.cmds, all) })).filter((s) => s.cmds.length)
+export const baseOf = (all = false): Cmd[] => shown(BASE, all)
 
-/** Sections d'une page. En édition (all) : aussi les touches masquées. Jamais celles d'un autre métier que celui du vaisseau. */
-export function sectionsOf(key: PageKey, all = false): Section[] {
-  const { fav, hidden } = settings.command
-  if (key === 'fav') {
-    // toutes les favorites, celles de la situation du moment d'abord
-    const here = (p: Page): number => (p.seated === seated() ? 0 : 1)
-    const all = [...PAGES].sort((a, b) => here(a) - here(b)).flatMap(cmdsOf)
-    // une action peut être sur deux pages (scan, docking…) : une seule touche ici
-    const cmds = [...new Map(all.filter((c) => fav.includes(c.a)).map((c) => [c.a, c])).values()]
-    return cmds.length ? [{ title: 'Favorites', cmds, wide: true }] : []
+const FAV_MAX = 14 // touches par écran de favoris
+/** Toutes les favorites, celles de la situation du moment d'abord. */
+function favorites(): Cmd[] {
+  const here = (p: Page): number => (p.seated === seated() ? 0 : 1)
+  const all = [...PAGES].sort((a, b) => here(a) - here(b)).flatMap((p) => (p.key === 'ship' ? [...BASE, ...cmdsOf(p)] : cmdsOf(p)))
+  // une action peut être sur deux pages (Starmap) : une seule touche ici
+  return [...new Map(all.filter((c) => settings.command.fav.includes(c.a)).map((c) => [c.a, c])).values()]
+}
+
+/** Touches d'une page. En édition (all) : aussi les masquées. Jamais celles d'un autre métier que celui du vaisseau. */
+export function keysOf(key: PageKey, all = false): Cmd[] {
+  if (isFav(key)) {
+    const n = Number(key.slice(3) || 1)
+    return favorites().slice((n - 1) * FAV_MAX, n * FAV_MAX)
   }
-  if (key === 'emotes') {
-    const cmds = emotes().filter((c) => all || !hidden.includes(c.a))
-    return cmds.length ? [{ title: 'Emotes', cmds, cols: 4, wide: true }] : []
-  }
-  return visible(PAGES.find((p) => p.key === key)!.sections, all)
+  return shown(cmdsOf(PAGES.find((p) => p.key === key)!), all)
 }
 
 // ---- Envoi et réponse --------------------------------------------------------------
@@ -398,7 +364,11 @@ onReply((msg) => {
 // ---- Contexte ----------------------------------------------------------------------
 export const seated = (): boolean => str(`${ACT}state.locomotion`).endsWith('SEATED') && str(`${VEH}class_name`) !== ''
 /** Pages utiles dans la situation du moment. Seules celles d'un métier que le vaisseau ne fait pas sont cachées. */
-export const pages = (): Page[] => PAGES.filter((p) => (p.seated === undefined || p.seated === seated()) && fits(p.job))
+export function pages(): Page[] {
+  const [fav, ...rest] = PAGES
+  const more = Array.from({ length: Math.max(0, Math.ceil(favorites().length / FAV_MAX) - 1) }, (_, i): Page => ({ ...fav!, key: `fav${i + 2}`, label: `Favorites ${i + 2}` }))
+  return [fav!, ...more, ...rest.filter((p) => p.seated === seated() && fits(p.job))]
+}
 export const stateOf = (cmd: Cmd): State => (cmd.tracked ? is(has(`cmd.${cmd.a}`)) : cmd.on?.())
 /** Voyant décalé (bascule faite au clavier) : le corriger, sans rien envoyer au jeu. */
 export function correct(cmd: Cmd): void {

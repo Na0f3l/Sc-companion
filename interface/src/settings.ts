@@ -49,6 +49,7 @@ interface Settings {
 export interface CommandSettings {
   fav: string[]
   hidden: string[]
+  bare: boolean // touches seules : ni en-tête, ni onglets, ni ligne d'état, ni bande mémoire
 }
 
 /** Seuils des alertes mémoire. Engagement système en % de la limite ; jeu en Go (0 = pas d'alerte). */
@@ -109,7 +110,7 @@ const DEFAULTS: Settings = {
   // activé d'office sur écran tactile (téléphone, tablette) ; sur PC l'écran sert déjà au jeu
   keepAwake: window.matchMedia('(pointer: coarse)').matches,
   screen: 'monitor',
-  command: { fav: [], hidden: [] },
+  command: { fav: [], hidden: [], bare: false },
   ram: { ...RAM_DEFAULTS },
   mining: structuredClone(MINING_DEFAULTS),
   market: structuredClone(MARKET_DEFAULTS),
@@ -137,7 +138,7 @@ function load(): Settings {
       alerts: { ...DEFAULTS.alerts, ...saved.alerts },
       sound: { ...DEFAULTS.sound, ...saved.sound },
       components: { ...DEFAULTS.components, ...saved.components },
-      command: { fav: [...(saved.command?.fav ?? [])], hidden: [...(saved.command?.hidden ?? [])] },
+      command: { fav: [...(saved.command?.fav ?? [])], hidden: [...(saved.command?.hidden ?? [])], bare: saved.command?.bare ?? false },
       ram: { ...DEFAULTS.ram, ...saved.ram },
       mining: { ...structuredClone(MINING_DEFAULTS), ...saved.mining },
       market: { ...structuredClone(MARKET_DEFAULTS), ...saved.market },

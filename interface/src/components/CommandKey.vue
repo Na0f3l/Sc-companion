@@ -7,7 +7,7 @@ import { settings } from '@/settings'
 import CmdIcon from './CmdIcon.vue'
 import CommandButton from './CommandButton.vue'
 
-const props = defineProps<{ cmd: Cmd; off: boolean; editing: boolean; favPage?: boolean; seg?: boolean }>() // seg : segment de la barre des modes, toujours visible donc sans étoile
+const props = defineProps<{ cmd: Cmd; off: boolean; editing: boolean; favPage?: boolean; seg?: boolean; fill?: boolean; mini?: boolean }>() // fill : la touche remplit sa case ; mini : rangée de base, étoile seulement en édition (trop petite) ; seg : segment de la barre des modes, toujours visible donc sans étoile
 const fav = computed(() => settings.command.fav.includes(props.cmd.a))
 const hidden = computed(() => !props.favPage && settings.command.hidden.includes(props.cmd.a))
 
@@ -21,12 +21,12 @@ function toggle(list: 'fav' | 'hidden'): void {
 
 <template>
   <div class="key" :class="{ hidden, 'in-seg': seg }">
-    <CommandButton :cmd="cmd" :off="off && !editing" :shape="seg ? 'seg' : cmd.big ? 'big' : undefined" :inert="editing" />
+    <CommandButton :cmd="cmd" :off="off && !editing" :shape="seg ? 'seg' : mini ? 'mini' : fill ? 'fill' : undefined" :inert="editing" />
     <button v-if="editing && !favPage" type="button" class="eye" :aria-pressed="!hidden" :aria-label="`Show ${cmd.label}`" @click="toggle('hidden')">
       <span class="badge"><CmdIcon :name="hidden ? 'eyeOff' : 'eye'" /></span>
     </button>
     <!-- page Favorites : étoile seulement en édition, pour ne pas en retirer un par mégarde -->
-    <button v-if="!seg && (editing || !favPage)" type="button" class="star" :class="{ fav }" :aria-pressed="fav" :aria-label="`Favorite ${cmd.label}`" @click="toggle('fav')">
+    <button v-if="!seg && (editing || !(favPage || mini))" type="button" class="star" :class="{ fav }" :aria-pressed="fav" :aria-label="`Favorite ${cmd.label}`" @click="toggle('fav')">
       <CmdIcon name="star" />
     </button>
   </div>
