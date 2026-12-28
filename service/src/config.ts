@@ -8,6 +8,7 @@ import type { Flat } from './flat.ts'
 import { validLayout } from './layout.ts'
 import { DATA_DIR, gameDirInfo, looksLikeGameDir, normalizeGameDir, setManualGameDir } from './paths.ts'
 import { picking } from './picker.ts'
+import { soundsFlat } from './sounds.ts'
 
 type NumKey = 'leakRate' | 'leakDuration'
 export interface Config {
@@ -119,6 +120,7 @@ export function configFlat(): Flat {
     'cfg.leak_duration': config.leakDuration,
     'cfg.commands': config.commands,
     'cfg.layout': config.layout, // une seule chaîne : envoyée aux écrans seulement quand elle change
+    'cfg.sounds': soundsFlat(), // sons d'alerte choisis (sounds.ts)
     'cfg.game_dir': dir,
     'cfg.game_dir_src': src,
     'cfg.game_dir_ok': checked.ok,

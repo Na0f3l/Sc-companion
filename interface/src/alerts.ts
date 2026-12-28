@@ -12,6 +12,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import { ACT, FLI, VEH, annunciator, annunciatorFlashing, bool, has, num, str } from './telemetry'
 import { type SoundKind, playAlert } from './sound'
+import type { AlertSound } from './alertSounds'
 import { type AlertGroup, alertEnabled, alertSoundEnabled, componentAlertEnabled, settings } from './settings'
 import { flash, hitRecently } from './hit'
 import { crash, gearDown } from './crash'
@@ -24,6 +25,8 @@ export interface AlertItem {
   message: string
   /** son propre à ce type d'alerte (verrouillage, composant…) ; sinon celui du niveau */
   sound?: SoundKind
+  /** alerte dont l'utilisateur peut changer le son (alertSounds.ts) */
+  key: AlertSound
   /** groupe du menu : décide si l'alerte sonne (sans groupe, les tests, elle sonne toujours) */
   group?: AlertGroup
 }
@@ -42,12 +45,12 @@ export const DISPLAY_MS: Record<AlertLevel, number> = { critical: 1500, warning:
 // Alertes de test : déclenchées depuis le menu « Test » de l'en-tête, affichées une fois.
 // Mêmes messages et niveaux que les vraies alertes, pour juger du rendu et du son.
 export const TESTS = {
-  unlock: { label: 'Unlock alert', item: { id: 'test-unlock', level: 'info', message: 'Radar unlocked', sound: 'unlock' } },
-  lock: { label: 'Lock alert', item: { id: 'test-lock', level: 'warning', message: 'Radar lock', sound: 'lock' } },
-  component: { label: 'Component alert', item: { id: 'test-component', level: 'warning', message: 'Thrusters damaged', sound: 'component' } },
-  medium: { label: 'Medium alert', item: { id: 'test-medium', level: 'warning', message: 'Obstacle nearby' } },
-  high: { label: 'High alert', item: { id: 'test-high', level: 'critical', message: 'Crash imminent' } },
-  ram: { label: 'RAM alert', item: { id: 'test-ram', level: 'critical', message: 'RAM leak detected' } },
+  unlock: { label: 'Unlock alert', item: { id: 'test-unlock', key: 'radar-unlocked', level: 'info', message: 'Radar unlocked', sound: 'unlock' } },
+  lock: { label: 'Lock alert', item: { id: 'test-lock', key: 'radar-lock', level: 'warning', message: 'Radar lock', sound: 'lock' } },
+  component: { label: 'Component alert', item: { id: 'test-component', key: 'component', level: 'warning', message: 'Thrusters damaged', sound: 'component' } },
+  medium: { label: 'Medium alert', item: { id: 'test-medium', key: 'collision-risk', level: 'warning', message: 'Obstacle nearby' } },
+  high: { label: 'High alert', item: { id: 'test-high', key: 'crash', level: 'critical', message: 'Crash imminent' } },
+  ram: { label: 'RAM alert', item: { id: 'test-ram', key: 'ram-leak', level: 'critical', message: 'RAM leak detected' } },
 } satisfies Record<string, { label: string; item: AlertItem }>
 export type TestKind = keyof typeof TESTS
 export function triggerTest(kind: TestKind): void {
@@ -130,27 +133,27 @@ const proxQuiet = (red = false) => bool(`${VEH}flight.state.is_landed`) || (red 
 // L'ordre fixe la priorité quand plusieurs alertes arrivent ensemble.
 const RULES: AlertRule[] = [
   // Descente rapide vers le sol, au-dessus de 400 m seulement (voir crash.ts)
-  { id: 'crash', group: 'crash', level: 'critical', message: 'Crash imminent', active: () => crash.value === 'crash', repeatMs: 3000 },
-  { id: 'collision', group: 'collision', level: 'critical', message: 'Collision imminent', active: () => proximity('major', OBSTACLE_MIN_SPEED) && !proxQuiet(true) },
-  { id: 'collision-risk', group: 'collision', level: 'warning', message: 'Collision risk', active: () => proximity('minor', OBSTACLE_MIN_SPEED) && !proxQuiet() },
-  { id: 'sink', group: 'crash', level: 'warning', message: 'Descent too fast', active: () => crash.value === 'sink', repeatMs: 6000 },
-  { id: 'health', group: 'health', level: 'critical', message: 'Critical health', active: lowVital('health') },
-  { id: 'thirst', group: 'thirst', level: 'warning', message: 'Dehydrated', active: lowVital('thirst') },
-  { id: 'hunger', group: 'hunger', level: 'warning', message: 'Starving', active: lowVital('hunger') },
+  { id: 'crash', key: 'crash', group: 'crash', level: 'critical', message: 'Crash imminent', active: () => crash.value === 'crash', repeatMs: 3000 },
+  { id: 'collision', key: 'collision', group: 'collision', level: 'critical', message: 'Collision imminent', active: () => proximity('major', OBSTACLE_MIN_SPEED) && !proxQuiet(true) },
+  { id: 'collision-risk', key: 'collision-risk', group: 'collision', level: 'warning', message: 'Collision risk', active: () => proximity('minor', OBSTACLE_MIN_SPEED) && !proxQuiet() },
+  { id: 'sink', key: 'sink', group: 'crash', level: 'warning', message: 'Descent too fast', active: () => crash.value === 'sink', repeatMs: 6000 },
+  { id: 'health', key: 'health', group: 'health', level: 'critical', message: 'Critical health', active: lowVital('health') },
+  { id: 'thirst', key: 'thirst', group: 'thirst', level: 'warning', message: 'Dehydrated', active: lowVital('thirst') },
+  { id: 'hunger', key: 'hunger', group: 'hunger', level: 'warning', message: 'Starving', active: lowVital('hunger') },
   // voyant MISL en rouge : un missile est verrouillé sur le vaisseau
   // Mémoire : fuite détectée par le service ; engagement système et mémoire du jeu, seuils réglables dans le
   // panneau de la bande RAM (par défaut ceux de l'outil PowerShell : 65 % / 75 %, alerte jeu coupée)
-  { id: 'ram-leak', group: 'ramLeak', level: 'critical', message: 'RAM leak detected', active: () => str('sc.leak') === 'leak' },
-  { id: 'mem-crit', group: 'memory', level: 'critical', message: 'Memory critical', active: above('sys.commit_pct', () => settings.ram.critPct, 3) },
-  { id: 'mem-high', group: 'memory', level: 'warning', message: 'Memory high', active: above('sys.commit_pct', () => settings.ram.warnPct, 3) },
-  { id: 'game-ram', group: 'memory', level: 'warning', message: 'Game RAM high', active: above('sc.private_mb', () => settings.ram.gameGb, 0.5, 1 / 1024) },
+  { id: 'ram-leak', key: 'ram-leak', group: 'ramLeak', level: 'critical', message: 'RAM leak detected', active: () => str('sc.leak') === 'leak' },
+  { id: 'mem-crit', key: 'mem-crit', group: 'memory', level: 'critical', message: 'Memory critical', active: above('sys.commit_pct', () => settings.ram.critPct, 3) },
+  { id: 'mem-high', key: 'mem-high', group: 'memory', level: 'warning', message: 'Memory high', active: above('sys.commit_pct', () => settings.ram.warnPct, 3) },
+  { id: 'game-ram', key: 'game-ram', group: 'memory', level: 'warning', message: 'Game RAM high', active: above('sc.private_mb', () => settings.ram.gameGb, 0.5, 1 / 1024) },
   // Menaces, relevées en test réel (2026-11-24) : RADR orange ou rouge = verrouillé au radar (le rouge,
   // verrouillage plus menaçant, n'est PAS un radar endommagé) ; MISL rouge fixe = missile verrouillé ;
   // MISL rouge clignotant = missile lancé. Le RADR n'est donc jamais traité comme un dégât de composant.
   // RADR orange ou rouge : toujours une alerte orange (choix de l'utilisateur : un verrouillage ne mérite pas le rouge)
-  { id: 'radar-lock', group: 'radarLock', level: 'warning', message: 'Radar lock', sound: 'lock', active: () => annunciator('radr') !== 'off' && annunciator('radr') !== 'nominal' },
-  { id: 'missile-lock', group: 'missile', level: 'warning', message: 'Missile lock', sound: 'lock', active: () => annunciator('misl') === 'major' && !annunciatorFlashing('misl') },
-  { id: 'missile-launch', group: 'missile', level: 'critical', message: 'Missile incoming', active: () => annunciator('misl') === 'major' && annunciatorFlashing('misl') },
+  { id: 'radar-lock', key: 'radar-lock', group: 'radarLock', level: 'warning', message: 'Radar lock', sound: 'lock', active: () => annunciator('radr') !== 'off' && annunciator('radr') !== 'nominal' },
+  { id: 'missile-lock', key: 'missile-lock', group: 'missile', level: 'warning', message: 'Missile lock', sound: 'lock', active: () => annunciator('misl') === 'major' && !annunciatorFlashing('misl') },
+  { id: 'missile-launch', key: 'missile-launch', group: 'missile', level: 'critical', message: 'Missile incoming', active: () => annunciator('misl') === 'major' && annunciatorFlashing('misl') },
 ]
 
 // r.active() est appelé même pour une alerte désactivée : les règles à hystérésis gardent leur état à jour
@@ -177,7 +180,7 @@ function showNext(): void {
   if (shownAlert.value) {
     lastShown.set(shownAlert.value.id, performance.now())
     const g = shownAlert.value.group
-    if (!g || alertSoundEnabled(g)) playAlert(shownAlert.value.sound ?? shownAlert.value.level)
+    if (!g || alertSoundEnabled(g)) playAlert(shownAlert.value.sound ?? shownAlert.value.level, shownAlert.value.key)
     setTimeout(showNext, DISPLAY_MS[shownAlert.value.level])
   }
 }
@@ -226,7 +229,7 @@ watch(
   () => annunciator('radr'),
   (now, before) => {
     if (now === 'nominal' && (before === 'minor' || before === 'major') && alertEnabled('radarLock'))
-      pushAlert({ id: 'radar-unlocked', group: 'radarLock', level: 'info', message: 'Radar unlocked', sound: 'unlock' })
+      pushAlert({ id: 'radar-unlocked', key: 'radar-unlocked', group: 'radarLock', level: 'info', message: 'Radar unlocked', sound: 'unlock' })
   },
 )
 
@@ -256,14 +259,14 @@ watch(
     if (hot >= HOT_WARN && hot > hotDone) {
       hotDone = hot
       const crit = hot >= HOT_CRIT
-      if (alertEnabled('bodyTemp')) pushAlert({ id: `body-hot-${hot}`, group: 'bodyTemp', level: crit ? 'critical' : 'warning', message: `${crit ? 'Hyperthermia' : 'Body temp high'} · ${hot}°C` })
+      if (alertEnabled('bodyTemp')) pushAlert({ id: `body-hot-${hot}`, key: crit ? 'body-temp-critical' : 'body-temp', group: 'bodyTemp', level: crit ? 'critical' : 'warning', message: `${crit ? 'Hyperthermia' : 'Body temp high'} · ${hot}°C` })
     }
 
     const cold = Math.floor(t) + 1 // plus bas entier strictement passé en dessous
     if (cold <= COLD_WARN && cold < coldDone) {
       coldDone = cold
       const crit = cold <= COLD_CRIT
-      if (alertEnabled('bodyTemp')) pushAlert({ id: `body-cold-${cold}`, group: 'bodyTemp', level: crit ? 'critical' : 'warning', message: `${crit ? 'Hypothermia' : 'Body temp low'} · ${cold}°C` })
+      if (alertEnabled('bodyTemp')) pushAlert({ id: `body-cold-${cold}`, key: crit ? 'body-temp-critical' : 'body-temp', group: 'bodyTemp', level: crit ? 'critical' : 'warning', message: `${crit ? 'Hypothermia' : 'Body temp low'} · ${cold}°C` })
     }
   },
 )
@@ -303,7 +306,7 @@ for (const c of COMPONENTS) {
       if (!componentAlertEnabled(c.ann)) return
       if ('needHit' in c && !hitRecently(HIT_WINDOW_MS)) return
       const major = now === 2
-      pushAlert({ id: `comp-${c.ann}-${now}`, group: 'components', level: major ? 'critical' : 'warning', message: `${c.name} ${major ? 'critical' : 'damaged'}`, sound: 'component' })
+      pushAlert({ id: `comp-${c.ann}-${now}`, key: major ? 'component-critical' : 'component', group: 'components', level: major ? 'critical' : 'warning', message: `${c.name} ${major ? 'critical' : 'damaged'}`, sound: 'component' })
       if (alertEnabled('hit')) flash()
     },
   )

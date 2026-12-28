@@ -2,8 +2,10 @@
 //
 // Contrainte des navigateurs : pas de son avant une première interaction avec la page
 // (clic, toucher, touche). On « déverrouille » l'audio à ce moment-là, une fois par chargement.
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { AlertSound } from './alertSounds'
 import { ALERT_GROUPS, settings } from './settings'
+import { has, str } from './telemetry'
 
 // Bouton son de l'en-tête = interrupteur général des sons du menu (réglage « sound » de chaque alerte) :
 //  - allumé dès qu'au moins une alerte a son son actif ; éteint quand toutes sont muettes ;
@@ -67,6 +69,7 @@ function reversed(c: AudioContext, buf: AudioBuffer): AudioBuffer {
 function load(): void {
   if (loading || !ctx) return
   loading = true
+  void loadCustom()
   for (const [level, url] of Object.entries(FILES) as [keyof typeof FILES, string][]) {
     fetch(url)
       .then((r) => r.arrayBuffer())
@@ -79,13 +82,94 @@ function load(): void {
   }
 }
 
-export function playAlert(level: SoundKind): void {
-  const buf = buffers[level]
-  if (!soundOn.value || !ctx || ctx.state !== 'running' || !buf) return
-  const src = ctx.createBufferSource()
-  const gain = ctx.createGain()
+// ---- Sons choisis par l'utilisateur (Menu › Change sounds), un par alerte ----------------------
+// Gardés par le service (service/src/sounds.ts), qui en envoie la liste dans cfg.sounds. Seuls les sons choisis sont
+// chargés ; en leur absence (service coupé, fichier illisible), l'alerte garde son son d'origine.
+// invert : joué à l'envers, que le son soit choisi ou d'origine (alors sans name ni v). start, end, vol, from : découpe
+// faite dans l'éditeur (soundEdit.ts, qui enregistre aussi les changements).
+type Entry = { name?: string; v?: number; invert?: true; start?: number; end?: number; vol?: number; from?: 'file' | 'default' }
+type Custom = Partial<Record<AlertSound, Entry>>
+export const customSounds = ref<Custom>({})
+const customBuffers = new Map<AlertSound, { v: number; invert: boolean; buf: AudioBuffer }>()
+const inverted: Partial<Record<SoundKind, AudioBuffer>> = {} // sons d'origine à l'envers, créés au premier besoin
+const CUSTOM_VOLUME = 0.6 // fichiers ramenés au même niveau à l'enregistrement (wav.ts), puis volume choisi dans l'éditeur
+
+watch(
+  () => (has('cfg.sounds') ? str('cfg.sounds') : null),
+  (raw) => {
+    if (raw === null) return // hors ligne ou démo : on garde les sons déjà chargés
+    try {
+      customSounds.value = JSON.parse(raw) as Custom
+    } catch {
+      customSounds.value = {}
+    }
+    void loadCustom()
+  },
+  { immediate: true },
+)
+
+async function loadCustom(): Promise<void> {
+  if (!ctx) return // rien n'est chargé tant que le son n'est pas autorisé
+  for (const key of customBuffers.keys()) if (!customSounds.value[key]?.v) customBuffers.delete(key)
+  for (const [key, s] of Object.entries(customSounds.value) as [AlertSound, Entry][]) {
+    const { v, invert = false } = s
+    const old = customBuffers.get(key)
+    if (!v || (old?.v === v && old.invert === invert)) continue
+    customBuffers.delete(key)
+    try {
+      const res = await fetch(`/alert-sounds/${key}?v=${v}`)
+      if (!res.ok) continue
+      const buf = await ctx.decodeAudioData(await res.arrayBuffer())
+      if (customSounds.value[key] === s) customBuffers.set(key, { v, invert, buf: invert ? reversed(ctx, buf) : buf }) // pas remplacé entre-temps
+    } catch {
+      /* illisible : son d'origine */
+    }
+  }
+}
+
+/** Son d'une alerte : celui choisi par l'utilisateur, sinon celui d'origine. */
+export function playAlert(level: SoundKind, key?: AlertSound): void {
+  if (soundOn.value) play(level, key)
+}
+/** Écoute depuis la fenêtre des sons, même si les alertes sont muettes. */
+export const previewSound = (key: AlertSound, level: SoundKind): void => play(level, key)
+
+function play(level: SoundKind, key?: AlertSound): void {
+  const custom = key && customBuffers.get(key)?.buf
+  const original = buffers[level]
+  if (!ctx || ctx.state !== 'running') return
+  const buf = custom || (original && key && customSounds.value[key]?.invert ? (inverted[level] ??= reversed(ctx, original)) : original)
+  if (!buf) return
+  start(ctx, buf, custom ? CUSTOM_VOLUME * (customSounds.value[key!]?.vol ?? 1) : VOLUME[level])
+}
+
+function start(c: AudioContext, buf: AudioBuffer, volume: number): AudioBufferSourceNode {
+  const src = c.createBufferSource()
+  const gain = c.createGain()
   src.buffer = buf
-  gain.gain.value = VOLUME[level]
-  src.connect(gain).connect(ctx.destination)
+  gain.gain.value = volume
+  src.connect(gain).connect(c.destination)
   src.start() // la source est libérée toute seule à la fin de la lecture
+  return src
+}
+
+/** Écoute dans l'éditeur ; renvoie de quoi l'arrêter. */
+export function playSamples(samples: Float32Array, rate: number, vol: number, invert: boolean, done: () => void): (() => void) | undefined {
+  if (!ctx || ctx.state !== 'running') return
+  const buf = ctx.createBuffer(1, samples.length, rate)
+  buf.getChannelData(0).set(invert ? samples.slice().reverse() : samples)
+  const src = start(ctx, buf, CUSTOM_VOLUME * vol)
+  src.onended = done
+  return () => {
+    src.onended = null
+    src.stop()
+  }
+}
+/** Son d'origine en mono, pour l'éditeur. */
+export function defaultSamples(kind: SoundKind): { samples: Float32Array; rate: number } | null {
+  const buf = buffers[kind]
+  if (!buf) return null
+  const samples = new Float32Array(buf.length)
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) buf.getChannelData(ch).forEach((v, i) => (samples[i]! += v / buf.numberOfChannels))
+  return { samples, rate: buf.sampleRate }
 }

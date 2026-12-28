@@ -3,7 +3,7 @@
 // une par une) et tests, dépliables.
 // Les réglages sont mémorisés dans le navigateur (settings.ts), sauf le dossier du jeu, gardé par le service.
 // Se ferme avec Échap ou un clic à l'extérieur ; un clic dans le menu (case à cocher) le laisse ouvert.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { TESTS, type TestKind, shownAlert, triggerTest } from '@/alerts'
 import { flash } from '@/hit'
 import { ALERT_GROUPS, COMPONENT_ALERTS, settings } from '@/settings'
@@ -11,6 +11,8 @@ import { bool, has, sendGameDir, str, tm } from '@/telemetry'
 import { awake } from '@/wakelock'
 import AboutPanel from './AboutPanel.vue'
 import PassphraseField from './PassphraseField.vue'
+
+const SoundsPanel = defineAsyncComponent(() => import('./SoundsPanel.vue')) // chargée à la première ouverture
 
 // Dossier du jeu (service/src/paths.ts) : détecté tout seul (jeu en cours, launcher RSI), ou choisi ici dans une
 // fenêtre Windows qui s'ouvre sur le PC du service
@@ -54,6 +56,12 @@ const about = ref<InstanceType<typeof AboutPanel>>()
 function openAbout(): void {
   open.value = false
   about.value?.open()
+}
+// fenêtre des sons d'alerte : même principe
+const sounds = ref(false)
+function openSounds(): void {
+  open.value = false
+  sounds.value = true
 }
 const touch = window.matchMedia('(pointer: coarse)').matches // téléphone, tablette
 const testsOpen = ref(false)
@@ -198,6 +206,14 @@ function onComponent(): void {
         </div>
       </section>
 
+      <!-- son de chaque alerte, à remplacer par un fichier -->
+      <section>
+        <button type="button" class="row" @click="openSounds">
+          <span>Change sounds</span>
+          <span aria-hidden="true">♪</span>
+        </button>
+      </section>
+
       <!-- Dossier du jeu : détecté ou choisi (gardé par le service, commun à tous les écrans) -->
       <section>
         <button type="button" class="row" :aria-expanded="dirOpen" @click="dirOpen = !dirOpen">
@@ -243,6 +259,7 @@ function onComponent(): void {
       </section>
     </div>
     <AboutPanel ref="about" />
+    <SoundsPanel v-if="sounds" @close="sounds = false" />
   </div>
 </template>
 

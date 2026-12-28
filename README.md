@@ -92,7 +92,7 @@ You can't watch your HUD all the time, and you don't have to. When something hap
 | **Survival** | Critical health · Dehydrated · Starving · Body temperature too high / too low |
 | **Memory** | RAM leak detected · Memory high / critical · Game RAM high |
 
-Crash warnings take your ship into account: they compare your descent rate with how hard *that* ship can actually brake, using community-measured acceleration data. Every alert, and its sound, can be turned on or off from the menu, and **Menu › Test alerts** lets you hear them all before you fly.
+Crash warnings take your ship into account: they compare your descent rate with how hard *that* ship can actually brake, using community-measured acceleration data. Every alert, and its sound, can be turned on or off from the menu, and **Menu › Test alerts** lets you hear them all before you fly. Prefer your own? **Menu › Change sounds** replaces the sound of any alert with an audio file of yours, lets you cut the part you want on its waveform, or plays it backwards, on all your screens.
 
 <!-- TODO: add docs/alerts.gif (a few alerts in a row: radar lock, component damaged, crash imminent) -->
 
