@@ -145,6 +145,12 @@ Open `?mining` in the address on a tablet or phone and bookmark it: it opens str
 
 ---
 
+## How far is that, really?
+
+The ruler button at the top opens the **Distance scale**. Type a distance you see in the game (`500`, `3.5 Gm`, `50 million km`) and it lands on a ladder of real ones, from a football pitch to the nearest star: *500 km is about Paris to Bordeaux, 380 Mm is about Earth to the Moon*. It works without the game running, even offline.
+
+---
+
 ## Catch memory leaks before it's too late
 
 This is where it all started. A strip at the bottom of every screen shows Star Citizen's RAM and how fast it's growing, with system memory, CPU and GPU next to it. Expand it for the last few minutes as a chart, with game events marked underneath.

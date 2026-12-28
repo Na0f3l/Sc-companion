@@ -25,6 +25,8 @@ import { shipName } from './ships'
 // Command (boutons qui commandent le jeu) : chargé seulement à la première ouverture
 const CommandView = defineAsyncComponent(() => import('./views/CommandView.vue'))
 const MiningPanel = defineAsyncComponent(() => import('./components/MiningPanel.vue'))
+// Comparateur de distances : même principe
+const DistancePanel = defineAsyncComponent(() => import('./components/DistancePanel.vue'))
 
 // Toujours connecté au service (sans service, simples tentatives de reconnexion). ?demo dans l'adresse ouvre la
 // démo d'emblée (lien à partager, page hébergée sans service) ; elle se ferme seule si le jeu est en partie.
@@ -93,6 +95,7 @@ let soundArmed = false
 const armSound = (): void => void (soundArmed = soundUnlocked.value)
 const soundClick = (): void => void (soundArmed && toggleSound())
 const mining = ref(false)
+const distance = ref(false)
 // bouton cristal de l'en-tête : toujours la grande fenêtre (encart compact ouvert : il se ré-agrandit)
 function openMining(): void {
   settings.mining.compact = false
@@ -188,6 +191,13 @@ const TABS = [
             <path d="M6 9h12M9.5 9 12 21l2.5-12" />
           </svg>
         </button>
+        <!-- Comparateur de distances : une distance du jeu à côté de repères réels -->
+        <button type="button" class="test icon" :class="{ on: distance }" title="Distance scale" aria-label="Distance scale" @click="distance = true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2.5 13.5h19V20h-19zM7 13.5v3M12 13.5v4M17 13.5v3" />
+            <path d="M3 7h18M6 4 3 7l3 3M18 4l3 3-3 3" />
+          </svg>
+        </button>
         <!-- Sessions enregistrées : analyse (panneau Sessions) -->
         <button type="button" class="test icon" title="Sessions" aria-label="Sessions" @click="openSessions">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -202,6 +212,7 @@ const TABS = [
     <ShipInfo ref="shipInfo" :anchor="gameCtx === 'vol' ? ctxEl : undefined" :ship="gameCtx === 'vol' ? shipClass : ''" />
     <SessionsPanel />
     <MiningPanel v-if="mining" @close="mining = false" />
+    <DistancePanel v-if="distance" @close="distance = false" />
     <AlertOverlay />
     <MemoryBar v-if="!bare" />
 
