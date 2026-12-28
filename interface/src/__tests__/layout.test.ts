@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BASE_MAX, BASE_ZONE, fromLegacy, type Layout, PAGE_MAX, parseLayout, place, remove, shiftPage, toggleMode } from '../layout.ts'
+import { BASE_MAX, BASE_ZONE, fromLegacy, type Layout, PAGE_MAX, parseLayout, place, remove, shiftPage, slotOf, toggleMode } from '../layout.ts'
 
 const make = (): Layout => ({
   base: ['x'],
@@ -34,6 +34,18 @@ test('place: a full zone refuses and loses nothing', () => {
   assert.deepEqual(keys(l, 'p'), ['a', 'b', 'c'])
   assert.equal(place(l, 'k0', BASE_ZONE, 3, BASE_ZONE), true) // réordonner reste possible
   assert.equal(l.base.length, BASE_MAX)
+})
+test('slotOf: the preview while dragging matches what place() does', () => {
+  const all = ['a', 'b', 'c', 'd', 'e']
+  for (let from = 0; from < all.length; from++)
+    for (let to = 0; to < all.length; to++) {
+      const l = make()
+      l.pages[1]!.keys = [...all]
+      place(l, all[from]!, 'p', to, 'p')
+      const preview: string[] = []
+      all.forEach((a, i) => (preview[slotOf(i, from, to)] = a))
+      assert.deepEqual(preview, keys(l, 'p'))
+    }
 })
 test('remove, shiftPage, toggleMode', () => {
   const l = make()

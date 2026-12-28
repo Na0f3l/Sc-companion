@@ -78,6 +78,14 @@ export function remove(l: Layout, a: string, zone: Zone): void {
   if (i >= 0) keys.splice(i, 1)
 }
 
+/** Place que prend la touche `i` pendant qu'on glisse celle de la place `from` vers la place `to`. */
+export function slotOf(i: number, from: number, to: number): number {
+  if (i === from) return to
+  if (i > from && i <= to) return i - 1
+  if (i < from && i >= to) return i + 1
+  return i
+}
+
 /** Le mode ouvre cette rubrique (et plus une autre), ou plus aucune s'il l'ouvrait déjà. */
 export function toggleMode(l: Layout, id: string, mode: string): void {
   for (const p of l.pages) {

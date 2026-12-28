@@ -71,7 +71,7 @@ Open **Command** on your phone and it becomes a touch panel for your ship: landi
 ![Command panel on a phone](docs/command.png)
 
 - **It follows you.** Switch to mining, scan or quantum mode in the game and the matching screen opens. The buttons you always need stay in a small row underneath.
-- **Make it yours.** Tap **Edit** to move buttons, build your own screens (name, icon, which mode opens them) and choose your essentials. The layout is kept on your PC and shared by all your screens.
+- **Make it yours.** Tap **Edit**, then hold a button to drag it where you want. Add or remove buttons, build your own screens (name, icon, which mode opens them) and choose your essentials. The layout is kept on your PC and shared by all your screens.
 - **Every action the game allows.** Edit lists them all, including the ones a future patch may add. The game doesn't offer missiles or countermeasures.
 - **Nothing but buttons.** The two-arrow button hides everything else and goes full screen on phones that support it. If your RAM climbs too high, a small reminder shows up.
 - **Safe by design.** Off until you turn it on from your PC. One tap sends one command, nothing runs on its own, and ejecting, self-destruct or jettison need a long press.

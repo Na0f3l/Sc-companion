@@ -3,6 +3,7 @@
 // Seules les pages utiles sont proposées : à pied (personnage, emotes) ou aux commandes (vaisseau, assistances, métier).
 // Téléphone : ni en-tête ni onglets Monitor / Command (App.vue), juste un retour et les pages en pictos ; pas de cadres.
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { arranging, cancelDrag, lifted } from '@/arrange'
 import { askActions, available, barOf, baseOf, canEdit, type Cmd, draft, EMOTES, enabled, homePage, keysOf, last, layout, pageOfMode, pages, saveEdit, seated, setCommands, startEdit, tell } from '@/commands'
 import { ICONS, type IconName } from '@/cmdIcons'
 import { BASE_MAX, BASE_ZONE, isFull, PAGE_MAX, PAGES_MAX, place, remove, type Zone, zoneKeys } from '@/layout'
@@ -72,7 +73,19 @@ function addPage(): void {
 }
 // Déplacer : toucher une touche, puis sa nouvelle place (une autre touche ou une case +), même dans une autre rubrique
 const held = ref<{ a: string; zone: Zone } | null>(null)
-watch(editing, () => (held.value = null))
+// Ou rester appuyé dessus et la glisser (arrange.ts) ; Save et Cancel figent les touches
+watch(lifted, (l) => {
+  if (!l) return
+  held.value = null
+  start = null // ce geste ne change pas de page
+}, { flush: 'sync' })
+function settle(): void {
+  cancelDrag()
+  arranging.value = false
+  held.value = null
+}
+watch(editing, settle)
+onBeforeUnmount(settle)
 const isHeld = (a: string, zone: Zone): boolean => held.value?.a === a && held.value.zone === zone
 function tap(a: string, zone: Zone): void {
   const at = zoneKeys(draft.value!, zone).indexOf(a)
@@ -159,6 +172,7 @@ const index = (id: string): number => tabs.value.findIndex((p) => p.id === id)
 watch(page, (now, old) => {
   dir.value = index(now) > index(old) ? 'next' : 'prev'
   window.scrollTo(0, 0)
+  cancelDrag() // la touche glissée quitte l'écran
 }, { flush: 'pre' })
 
 let start: { x: number; y: number; t: number } | null = null
@@ -216,7 +230,7 @@ function touchEnd(e: TouchEvent): void {
 
       <div ref="stage" class="stage" :class="{ fill, editing }">
         <Transition :name="dir" mode="out-in">
-          <div :key="page" class="keys" :class="{ fill }" :style="gridStyle">
+          <div :key="page" class="keys" :class="{ fill }" :style="gridStyle" :data-zone="editing && page !== EMOTES ? page : undefined">
             <template v-if="page === EMOTES">
               <CommandKey v-for="c in keys" :key="c.a" :cmd="c" :off="off(c.a)" :edit="editing ? 'eye' : undefined" :hidden="editing && layout.off.includes(c.a)" @tap="toggleOff(c.a)" />
             </template>
@@ -231,7 +245,7 @@ function touchEnd(e: TouchEvent): void {
 
       <div class="dock" :class="{ bare, editing, flow: base.length }">
         <!-- utiles dans tous les modes : toujours les mêmes, au même endroit -->
-        <div v-if="base.length || editing" class="base" role="group" aria-label="Always at hand">
+        <div v-if="base.length || editing" class="base" role="group" aria-label="Always at hand" :data-zone="editing ? BASE_ZONE : undefined">
           <CommandKey v-for="c in base" :key="c.a" shape="mini" :cmd="c" :off="off(c.a)" :edit="editing ? 'move' : undefined" :selected="isHeld(c.a, BASE_ZONE)" @tap="tap(c.a, BASE_ZONE)" @remove="take(c.a, BASE_ZONE)" />
           <button v-if="slot(BASE_ZONE)" type="button" class="slot" :class="{ ready: held }" aria-label="Add to essentials" @click="drop(BASE_ZONE)"><CmdIcon name="plus" /></button>
         </div>
@@ -249,7 +263,7 @@ function touchEnd(e: TouchEvent): void {
       <CommandEdit v-if="editing" v-model:page="page" />
 
       <footer v-if="!bare">
-        <span v-if="editing && !last" class="tip">{{ held ? 'Now tap its new place' : 'Tap a button to move it' }}</span>
+        <span v-if="editing && !last" class="tip">{{ held ? 'Now tap its new place' : arranging ? 'Drag the buttons, then Save' : 'Hold a button to drag it, tap it to move or remove it' }}</span>
         <span v-else role="status" :class="{ bad: last && !last.ok }">{{ last?.text ?? 'Ready' }}</span>
         <template v-if="editing">
           <button type="button" class="edit" @click="draft = null">Cancel</button>
@@ -372,6 +386,13 @@ function touchEnd(e: TouchEvent): void {
     gap: 10px;
     align-content: start;
   }
+}
+
+// touche glissée au-dessus de l'autre zone (arrange.ts)
+[data-target] {
+  outline: 2px dashed var(--amber);
+  outline-offset: 4px;
+  border-radius: 16px;
 }
 
 // barre des modes : une ligne fine, qui reste en haut quand la page défile

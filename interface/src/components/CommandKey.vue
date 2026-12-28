@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Une touche du panneau Command. En édition, un voile la recouvre : rien ne part vers le jeu.
 // - edit « move » : la toucher la choisit (contour jaune), une croix la retire ; CommandView la déplace ensuite.
+//   Appui long : elle se décroche et se glisse (arrange.ts), les touches se balancent.
 // - edit « eye » (barre des modes, emotes) : la toucher la masque ou la réaffiche.
+import { arranging, grab, isDropClick, lockScroll } from '@/arrange'
 import type { Cmd } from '@/commands'
 import CmdIcon from './CmdIcon.vue'
 import CommandButton from './CommandButton.vue'
@@ -11,7 +13,7 @@ const emit = defineEmits<{ tap: []; remove: [] }>()
 </script>
 
 <template>
-  <div class="key" :class="[shape, { hidden, selected }]">
+  <div class="key" :class="[shape, { hidden, selected, loose: edit === 'move' && arranging }]">
     <CommandButton :cmd="cmd" :off="off && !edit" :shape="shape" :inert="!!edit" />
     <button
       v-if="edit"
@@ -19,7 +21,10 @@ const emit = defineEmits<{ tap: []; remove: [] }>()
       class="veil"
       :aria-pressed="edit === 'eye' ? !hidden : !!selected"
       :aria-label="edit === 'eye' ? `Show ${cmd.label}` : `Move ${cmd.label}`"
-      @click="emit('tap')"
+      @click="isDropClick($event) || emit('tap')"
+      @pointerdown="edit === 'move' && grab($event)"
+      @touchmove="lockScroll"
+      @contextmenu.prevent
     >
       <span v-if="edit === 'eye'" class="badge eye"><CmdIcon :name="hidden ? 'eyeOff' : 'eye'" /></span>
     </button>
@@ -41,6 +46,53 @@ const emit = defineEmits<{ tap: []; remove: [] }>()
   }
 }
 
+// touches mobiles : elles se balancent (rotate seul, sans remise en page), décalées pour ne pas bouger en chœur
+.loose {
+  animation: sway 0.32s ease-in-out infinite alternate;
+
+  &:nth-child(2n) {
+    animation-delay: -0.17s;
+    animation-duration: 0.36s;
+  }
+
+  &:nth-child(3n) {
+    animation-delay: -0.26s;
+    animation-duration: 0.29s;
+  }
+
+  > .veil {
+    cursor: grab;
+    touch-action: none; // elles se glissent dans tous les sens
+  }
+}
+
+@keyframes sway {
+  from {
+    rotate: -1.1deg;
+  }
+
+  to {
+    rotate: 1.1deg;
+  }
+}
+
+// pendant le geste (attributs posés par arrange.ts) : les autres touches s'écartent en douceur, celle-ci suit le doigt
+[data-sorting] > .key {
+  transition: translate 0.16s ease-out;
+}
+
+.key[data-lifted] {
+  z-index: 5;
+  opacity: 0.9;
+  scale: 1.06;
+  animation: none;
+  transition: none;
+
+  > .veil {
+    cursor: grabbing;
+  }
+}
+
 .veil {
   position: absolute;
   inset: 0;
@@ -51,6 +103,9 @@ const emit = defineEmits<{ tap: []; remove: [] }>()
   background: none;
   cursor: pointer;
   touch-action: pan-y; // le glissement horizontal change de page (CommandView)
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 
   .selected > &,
