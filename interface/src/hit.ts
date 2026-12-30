@@ -92,20 +92,26 @@ const SCM_SETTLE_MS = 1000
 const SHIELD_SETTLE_MS = 3000
 let scmSince = 0
 let shieldsSince = 0
+const inScm = (): boolean => {
+  const m = str(`${VEH}master_mode.mode`)
+  return m ? m.endsWith('SCM') : has(`${VEH}annunciators.qdrv`) && annunciator('qdrv') === 'off'
+}
+const shieldsOn = (): boolean => bool(`${VEH}power.shield_generators`)
 watch(
-  () => {
-    const m = str(`${VEH}master_mode.mode`)
-    return m ? m.endsWith('SCM') : has(`${VEH}annunciators.qdrv`) && annunciator('qdrv') === 'off'
-  },
+  inScm,
   (scm) => (scmSince = scm ? performance.now() : 0),
   { immediate: true },
 )
 watch(
-  () => bool(`${VEH}power.shield_generators`),
+  shieldsOn,
   (on) => (shieldsSince = on ? performance.now() : 0),
   { immediate: true },
 )
-const shieldHitPossible = () => {
+/** Une baisse de bouclier est-elle un coup reçu ? Aussi pour l'éclair des faces (ShipShields.vue).
+ *  Mode et générateurs relus ici : le passage en NAV et la première baisse arrivent souvent dans le même envoi, et le
+ *  bouclier peut être traité avant que scmSince / shieldsSince soient remis à zéro (faux flash, relevé le 2026-12-30). */
+export const shieldHitPossible = (): boolean => {
+  if (!inScm() || !shieldsOn()) return false
   const now = performance.now()
   return !!scmSince && now - scmSince >= SCM_SETTLE_MS && !!shieldsSince && now - shieldsSince >= SHIELD_SETTLE_MS
 }

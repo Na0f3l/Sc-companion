@@ -20,6 +20,7 @@
 // Voyage quantique (vehicle.state.quantum_travel), comme le HUD du jeu : calibration en arc à gauche, préparation
 // (spool) en arc à droite, remplis de bas en haut ; seulement en NAV et en mode quantum (pas Flight ni Scan), drive prêt ou en alignement, fondu sinon.
 import { computed, ref, watch } from 'vue'
+import { shieldHitPossible } from '@/hit'
 import { VEH, annunciator, bool, has, num, operatorMode, str } from '@/telemetry'
 
 type Face = { name: string; d: string; lx: number; ly: number }
@@ -37,8 +38,7 @@ const LAYOUTS: Record<number, Face[]> = {
   ],
 }
 
-// Mode NAV : les boucliers ne sont plus alimentés et se vident d'eux-mêmes ; ce n'est pas un impact, pas de flash.
-// Même règle que l'écran Flight : master_mode s'il est envoyé, sinon le voyant du drive quantique (allumé en NAV).
+// Mode NAV. Même règle que l'écran Flight : master_mode s'il est envoyé, sinon le voyant du drive quantique (allumé en NAV).
 const nav = computed(() => {
   const m = str(VEH + 'master_mode.mode')
   return m ? m.endsWith('NAVIGATION') : annunciator('qdrv') !== 'off'
@@ -80,7 +80,8 @@ watch(values, (now, old) => {
     const before = old?.[i]
     if (before === undefined) return
     if (v < before - 0.004) {
-      if (!nav.value) hit.value[i] = (hit.value[i] ?? 0) + 1 // en NAV : baisse sans flash
+      // en NAV et juste après le retour en SCM, le bouclier se vide de lui-même : baisse sans flash
+      if (shieldHitPossible()) hit.value[i] = (hit.value[i] ?? 0) + 1
       regen.value[i] = false
     } else if (v > before + 0.001 && v < 1) {
       regen.value[i] = true
