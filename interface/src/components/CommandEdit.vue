@@ -19,7 +19,7 @@ const WHERE = [
   { seated: false, label: 'On foot' },
   { seated: undefined, label: 'Both' },
 ]
-const MODES = BAR[1]!.cmds.map((c) => ({ mode: c.mode!, label: c.label }))
+const MODES = BAR[1]!.cmds.flatMap((c) => (c.mode ? [{ mode: c.mode, label: c.label }] : []))
 
 function setWhere(seated: boolean | undefined): void {
   const p = rubric.value!

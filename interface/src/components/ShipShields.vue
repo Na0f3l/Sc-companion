@@ -18,9 +18,9 @@
 // jeu dessine 4 panneaux (capture combat du 2026-12-19 : -3,3 % par coup, remontée par pas de ~0,8 %).
 //
 // Voyage quantique (vehicle.state.quantum_travel), comme le HUD du jeu : calibration en arc à gauche, préparation
-// (spool) en arc à droite, remplis de bas en haut ; seulement en NAV, drive prêt ou en alignement, fondu sinon.
+// (spool) en arc à droite, remplis de bas en haut ; seulement en NAV et en mode quantum (pas Flight ni Scan), drive prêt ou en alignement, fondu sinon.
 import { computed, ref, watch } from 'vue'
-import { VEH, annunciator, bool, has, num, str } from '@/telemetry'
+import { VEH, annunciator, bool, has, num, operatorMode, str } from '@/telemetry'
 
 type Face = { name: string; d: string; lx: number; ly: number }
 // viewBox 240 × 240, vaisseau au centre (140 de long, 100 de large au plus)
@@ -46,8 +46,8 @@ const nav = computed(() => {
 
 const Q = VEH + 'quantum_travel.'
 const qState = computed(() => str(Q + 'state').replace('QUANTUM_TRAVEL_STATE_', ''))
-// seulement en NAV (en SCM, le drive ne se prépare pas : rien à montrer)
-const qOn = computed(() => nav.value && (qState.value === 'IDLE' || qState.value === 'ALIGNING'))
+// seulement en NAV, poste en mode quantum : en Flight ou en Scan, ces arcs ne servent à rien
+const qOn = computed(() => nav.value && operatorMode() === 'quantum' && (qState.value === 'IDLE' || qState.value === 'ALIGNING'))
 // zéro non envoyé : absent = 0
 const qArcs = computed(() =>
   [

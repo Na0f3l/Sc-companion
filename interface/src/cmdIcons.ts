@@ -26,6 +26,7 @@ export const ICONS = {
   scm: 'M12 3l7 17-7-4-7 4z',
   nav: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z',
   guns: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 2v6M12 16v6M2 12h6M16 12h6',
+  missile: 'M12 2c2 2 3 4 3 7v9H9V9c0-3 1-5 3-7zM9 12l-3 4v3h3M15 12l3 4v3h-3M12 18v4',
   scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16',
   mine: 'M12 11l6 4-2 6H8l-2-6zM12 2v6M9 4l3 4 3-4',
   salvage: 'M3 20h18M6 20l2-7h8l2 7M12 13V8M8 3l4 5 4-5',

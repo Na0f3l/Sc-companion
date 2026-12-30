@@ -24,6 +24,8 @@ export interface Cmd {
   info?: () => string // valeur du moment, sous le nom ; '' = rien à dire
   mode?: OperatorMode // touche de la barre : ouvre la rubrique de ce mode
   job?: Job // seulement dans un vaisseau de ce métier
+  only?: 'scm' | 'nav' // mode du poste possible seulement en SCM ou en NAV : masqué dans l'autre
+  light?: boolean // simple voyant : le jeu n'a pas d'action pour ce mode, `a` n'est qu'un identifiant
   tracked?: boolean // état non envoyé par le jeu : dernier état commandé, retenu par le service (cmd.<action>)
 }
 /** undefined = pas d'état connu pour ce bouton. */
@@ -128,10 +130,11 @@ export const BAR: Section[] = [
   {
     title: 'Operator mode',
     cmds: [
-      { a: 'v_set_flight_mode', label: 'Flight', icon: 'wings', on: mode('flight'), mode: 'flight' },
-      { a: 'v_set_guns_mode', label: 'Guns', icon: 'guns', on: mode('combat'), mode: 'combat' },
+      { a: 'v_set_flight_mode', label: 'Flight', icon: 'wings', on: mode('flight'), mode: 'flight', only: 'nav' },
+      { a: 'v_set_guns_mode', label: 'Guns', icon: 'guns', on: mode('combat'), mode: 'combat', only: 'scm' },
+      { a: 'light_missile_mode', label: 'Missiles', icon: 'missile', on: mode('missile'), only: 'scm', light: true },
       { a: 'v_set_scan_mode', label: 'Scan', icon: 'scan', on: mode('scanning'), mode: 'scanning' },
-      { a: 'v_set_quantum_mode', label: 'QT', icon: 'quantum', on: mode('quantum'), mode: 'quantum' },
+      { a: 'v_set_quantum_mode', label: 'QT', icon: 'quantum', on: mode('quantum'), mode: 'quantum', only: 'nav' },
       { a: 'v_set_mining_mode', label: 'Mining', icon: 'mine', on: mode('mining'), mode: 'mining', job: 'mining' },
       { a: 'v_set_salvage_mode', label: 'Salvage', icon: 'salvage', on: mode('salvage'), mode: 'salvage', job: 'salvage' },
       { a: 'v_set_refuel_mode', label: 'Refuel', icon: 'fuel', on: mode('refuel'), mode: 'refuel', job: 'refuel' },
@@ -382,7 +385,11 @@ export function saveEdit(): void {
 export const EMOTES = 'emotes' // rubrique à part : la liste vient du jeu
 const EMOTES_PAGE: Rubric = { id: EMOTES, label: 'Emotes', icon: 'e_smile', seated: false, modes: [], keys: [] }
 const on = (a: string, all: boolean): boolean => all || !layout.value.off.includes(a)
-export const barOf = (all = false): Section[] => BAR.map((s) => ({ ...s, cmds: s.cmds.filter((c) => (all || fits(c.job)) && on(c.a, all)) })).filter((s) => s.cmds.length)
+/** Barre des modes : ceux du vaisseau, possibles dans le mode SCM / NAV du moment ; tous en édition (all). */
+export function barOf(all = false): Section[] {
+  const now = master(true)() === 'on' ? 'nav' : master(false)() === 'on' ? 'scm' : undefined // vaisseau éteint : tout reste affiché
+  return BAR.map((s) => ({ ...s, cmds: s.cmds.filter((c) => all || (fits(c.job) && !(c.only && now && c.only !== now) && on(c.a, all))) })).filter((s) => s.cmds.length)
+}
 export const baseOf = (): Cmd[] => cmdsOf(layout.value.base)
 /** Touches d'une rubrique. En édition (all) : aussi les emotes masquées. */
 export const keysOf = (id: string, all = false): Cmd[] =>

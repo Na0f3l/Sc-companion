@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // Une touche du panneau Command. En édition, un voile la recouvre : rien ne part vers le jeu.
+// Voyant (cmd.light) : même place qu'une touche de la barre, mais à plat et sans appui.
 // - edit « move » : la toucher la choisit (contour jaune), une croix la retire ; CommandView la déplace ensuite.
 //   Appui long : elle se décroche et se glisse (arrange.ts), les touches se balancent.
 // - edit « eye » (barre des modes, emotes) : la toucher la masque ou la réaffiche.
 import { arranging, grab, isDropClick, lockScroll } from '@/arrange'
-import type { Cmd } from '@/commands'
+import { type Cmd, stateOf } from '@/commands'
 import CmdIcon from './CmdIcon.vue'
 import CommandButton from './CommandButton.vue'
 
@@ -14,7 +15,8 @@ const emit = defineEmits<{ tap: []; remove: [] }>()
 
 <template>
   <div class="key" :class="[shape, { hidden, selected, loose: edit === 'move' && arranging }]">
-    <CommandButton :cmd="cmd" :off="off && !edit" :shape="shape" :inert="!!edit" />
+    <div v-if="cmd.light" class="light" :class="stateOf(cmd)" :title="`${cmd.label}: indicator only, the game has no command for it`"><CmdIcon v-if="cmd.icon" :name="cmd.icon" />{{ cmd.label }}</div>
+    <CommandButton v-else :cmd="cmd" :off="off && !edit" :shape="shape" :inert="!!edit" />
     <button
       v-if="edit"
       type="button"
@@ -41,8 +43,34 @@ const emit = defineEmits<{ tap: []; remove: [] }>()
     width: 100%;
   }
 
-  &.hidden > .cmd {
+  &.hidden > .cmd,
+  &.hidden > .light {
     opacity: 0.3;
+  }
+}
+
+// allumé : trait et texte jaunes, sans le fond plein d'une touche
+.light {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 100%;
+  min-height: 40px;
+  color: var(--muted);
+  font: 600 9px/1.1 var(--font-ui);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+
+  svg {
+    width: 18px;
+  }
+
+  &.on {
+    box-shadow: inset 0 -2px 0 var(--amber);
+    color: var(--amber);
   }
 }
 
