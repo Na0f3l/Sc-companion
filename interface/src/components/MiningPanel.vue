@@ -11,6 +11,7 @@ import data from '@/data/mining.json'
 import { MAX_ROCKS_LIMIT, byName, likelyMax, shownFor, type Signature, byRarity, clampMax, clipboardText, identify, multiples, parseSignature, type Mineral, type Rarity } from '@/mining'
 import { materialOf } from '@/craft'
 import { settings } from '@/settings'
+import { marketOutdated, marketStatus, updateMarket, updating } from '@/uex'
 import { pageZoom } from '@/viewport'
 import NumberStepper from './NumberStepper.vue'
 import RouteList from './RouteList.vue'
@@ -325,6 +326,10 @@ const matches = computed(() => (rs.value ? identify(rs.value, ALL, m.max) : []))
             </label>
           </div>
         </template>
+        <!-- prix d'une ancienne version du jeu : mise à jour proposée ici, visible sans défiler (sinon : pied de Market) -->
+        <button v-if="m.section === 'market' && marketOutdated" type="button" class="update" :disabled="updating" :title="marketStatus?.error ? `Update failed: ${marketStatus.error}` : 'Download the prices for the new game version from UEX Corp'" @click="updateMarket">
+          {{ updating ? 'Updating…' : marketStatus?.error ? 'Update failed · retry' : `Update market data (${marketStatus!.latest})` }}
+        </button>
         <!-- réduire en encart (l'inverse du ⤢ de l'encart) : liste depuis Craft, signatures depuis Prospecting, route depuis Market -->
         <button type="button" class="shrink" :title="m.section === 'market' ? 'Shrink to a corner box with your sell route' : m.section === 'craft' ? 'Shrink to a corner box with your build list' : 'Shrink to a corner box with your target signatures'" aria-label="Shrink to corner box" @click="shrink">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" /><path d="M5.5 5.5l4 4M9.5 6v3.5H6" /></svg>
@@ -790,9 +795,29 @@ h2 {
   }
 }
 
-// en Prospecting, les réglages prennent déjà la place libre : le bouton se colle à eux
-.tools ~ .shrink {
+// en Prospecting, les réglages prennent déjà la place libre : le bouton se colle à eux (de même pour « Update market data »)
+.tools ~ .shrink,
+.update ~ .shrink {
   margin-left: 0;
+}
+
+.update {
+  height: 28px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--amber);
+  background: var(--panel);
+  color: var(--amber);
+  font: 500 10px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
 }
 
 // lien vers les prix de revente d'un minerai (carte de Prospecting)

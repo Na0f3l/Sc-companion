@@ -4,7 +4,7 @@
 //  - GET /uex/status : version du jeu de l'instantané et celle suivie aujourd'hui par UEX (vérifiée au démarrage
 //    du service) → bouton « Update » mis en avant quand elles diffèrent ;
 //  - POST /uex/update : le service télécharge un nouvel instantané (prix + destinations, 13 requêtes UEX), puis on le recharge.
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import type { Market } from './market'
 
 export interface MarketStatus {
@@ -20,6 +20,11 @@ export const marketState = shallowRef<'idle' | 'loading' | 'ok' | 'error'>('idle
 export const marketError = shallowRef('')
 export const marketStatus = shallowRef<MarketStatus | null>(null)
 export const updating = shallowRef(false)
+/** UEX suit une autre version du jeu que l'instantané : prix à mettre à jour. */
+export const marketOutdated = computed(() => {
+  const s = marketStatus.value
+  return !!s?.latest && s.latest !== (market.value?.gameVersion ?? s.version)
+})
 let running: Promise<void> | null = null
 
 async function getJson<T>(url: string): Promise<T> {

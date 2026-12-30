@@ -1,16 +1,12 @@
 <script setup lang="ts">
 // Pied commun à Market et Cargo : source (UEX Corp, lien), date et version du jeu de l'instantané, avertissement,
-// et mise à jour. Le bouton est mis en avant (orange) quand UEX suit une autre version du jeu que l'instantané ;
-// sinon il reste discret, disponible pour rafraîchir les prix à la main.
+// et bouton discret pour rafraîchir les prix à la main. Quand UEX suit une autre version du jeu que l'instantané,
+// le bouton de mise à jour passe dans l'en-tête de la fenêtre (MiningPanel), bien visible.
 import { computed } from 'vue'
-import { marketStatus, market, updateMarket, updating } from '@/uex'
+import { marketOutdated, marketStatus, market, updateMarket, updating } from '@/uex'
 
 const snapshot = computed(() => (market.value ? new Date(market.value.generated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''))
-const newer = computed(() => {
-  const s = marketStatus.value
-  return !!s?.latest && s.latest !== (market.value?.gameVersion ?? s.version)
-})
-const canUpdate = computed(() => !!marketStatus.value) // pas de service (démo hébergée) : pas de mise à jour
+const canUpdate = computed(() => !!marketStatus.value && !marketOutdated.value) // pas de service (démo hébergée) : pas de mise à jour
 </script>
 
 <template>
@@ -20,20 +16,19 @@ const canUpdate = computed(() => !!marketStatus.value) // pas de service (démo 
     </p>
     <p v-if="market" class="meta">
       Prices as of {{ snapshot }}<template v-if="market.gameVersion"> · game {{ market.gameVersion }}</template>
-      <span v-if="newer" class="warn"> · UEX now tracks game {{ marketStatus!.latest }}</span>
+      <span v-if="marketOutdated" class="warn"> · UEX now tracks game {{ marketStatus!.latest }}</span>
       <span v-if="marketStatus?.error" class="warn"> · Update failed: {{ marketStatus.error }}</span>
     </p>
     <button
       v-if="canUpdate"
       type="button"
       class="refresh"
-      :class="{ call: newer }"
       :disabled="updating"
-      :title="newer ? 'Download the prices for the new game version from UEX Corp' : 'Download fresh prices from UEX Corp'"
+      title="Download fresh prices from UEX Corp"
       @click="updateMarket"
     >
       <svg viewBox="0 0 16 16" aria-hidden="true" :class="{ spin: updating }"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" /></svg>
-      {{ updating ? 'Updating…' : newer ? `Update market data (${marketStatus!.latest})` : 'Update prices' }}
+      {{ updating ? 'Updating…' : 'Update prices' }}
     </button>
   </footer>
 </template>
@@ -103,12 +98,6 @@ const canUpdate = computed(() => !!marketStatus.value) // pas de service (démo 
   &:hover:not(:disabled) {
     border-color: var(--cyan-dim);
     color: var(--cyan);
-  }
-
-  // nouvelle version du jeu chez UEX : mis en avant, comme « Update ship data »
-  &.call {
-    border-color: var(--amber);
-    color: var(--amber);
   }
 
   &:disabled {
