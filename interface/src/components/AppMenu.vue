@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Menu de l'en-tête : affichage en tête (écran tactile), puis alertes (activables
+// Menu de l'en-tête : outils (Sessions, Bindings, Distance scale), affichage (écran tactile), puis alertes (activables
 // une par une) et tests, dépliables.
 // Les réglages sont mémorisés dans le navigateur (settings.ts), sauf le dossier du jeu, gardé par le service.
 // Se ferme avec Échap ou un clic à l'extérieur ; un clic dans le menu (case à cocher) le laisse ouvert.
@@ -7,6 +7,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue
 import { TESTS, type TestKind, shownAlert, triggerTest } from '@/alerts'
 import { flash } from '@/hit'
 import { ALERT_GROUPS, COMPONENT_ALERTS, settings } from '@/settings'
+import { openSessions } from '@/sessionsPanel'
 import { bool, has, sendGameDir, str, tm } from '@/telemetry'
 import { awake } from '@/wakelock'
 import AboutPanel from './AboutPanel.vue'
@@ -50,7 +51,18 @@ const passNote = computed(() => {
 // méthode en cours (diagnostic : la vidéo de repli ne marche pas sur tous les téléphones)
 const AWAKE_NOTE = { system: 'Active · system lock', video: 'Active · video fallback', pending: 'Tap anywhere on the page to activate' }
 
+const emit = defineEmits<{ bindings: []; distance: [] }>()
 const open = ref(false)
+// outils en fenêtre : le menu se ferme, la fenêtre s'ouvre
+const TOOLS = [
+  { label: 'Sessions', icon: 'M3 6.5V19h18V8.5h-9.2L9.8 6.5Z', run: openSessions },
+  { label: 'Bindings', icon: 'M4 20.5v-3.5h16v3.5zM10.5 17v-7.5M13.5 17v-7.5M9 9.5 9.6 4.5a2 2 0 0 1 2-1.5h1.8a2 2 0 0 1 2 1.7l.6 4.8z', run: () => emit('bindings') },
+  { label: 'Distance scale', icon: 'M2.5 13.5h19V20h-19zM7 13.5v3M12 13.5v4M17 13.5v3M3 7h18M6 4 3 7l3 3M18 4l3 3-3 3', run: () => emit('distance') },
+]
+function openTool(run: () => void): void {
+  open.value = false
+  run()
+}
 // fenêtre About : hors du panneau (qui se ferme), ouverte par la dernière entrée du menu
 const about = ref<InstanceType<typeof AboutPanel>>()
 function openAbout(): void {
@@ -117,6 +129,12 @@ function onComponent(): void {
     </button>
 
     <div v-if="open" class="panel">
+      <section>
+        <button v-for="t in TOOLS" :key="t.label" type="button" class="row" @click="openTool(t.run)">
+          <span>{{ t.label }}</span>
+          <svg class="tool" viewBox="0 0 24 24" aria-hidden="true"><path :d="t.icon" /></svg>
+        </button>
+      </section>
       <!-- garder l'écran allumé : téléphone / tablette seulement (sur PC, l'écran sert déjà au jeu) -->
       <section v-if="touch">
         <label class="check">
@@ -525,6 +543,21 @@ button:focus-visible,
 
   &:hover {
     background: rgb(99 228 221 / 6%);
+  }
+}
+
+.tool {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  .row:hover & {
+    stroke: var(--cyan);
   }
 }
 

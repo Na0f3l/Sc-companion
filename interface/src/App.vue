@@ -27,6 +27,8 @@ const CommandView = defineAsyncComponent(() => import('./views/CommandView.vue')
 const MiningPanel = defineAsyncComponent(() => import('./components/MiningPanel.vue'))
 // Comparateur de distances : même principe
 const DistancePanel = defineAsyncComponent(() => import('./components/DistancePanel.vue'))
+// Touches des manches VKB : même principe
+const BindingsPanel = defineAsyncComponent(() => import('./components/BindingsPanel.vue'))
 
 // Toujours connecté au service (sans service, simples tentatives de reconnexion). ?demo dans l'adresse ouvre la
 // démo d'emblée (lien à partager, page hébergée sans service) ; elle se ferme seule si le jeu est en partie.
@@ -43,6 +45,7 @@ onMounted(() => {
   if (q.has('mobile')) void mobile.value?.open()
   // ?mining : gardé dans l'adresse (tablette / téléphone dédié au minage : un favori qui rouvre l'outil)
   if (q.has('mining')) mining.value = true
+  if (q.has('bindings')) bindings.value = true
   if (q.has('sessions') || q.has('mobile')) history.replaceState(null, '', location.pathname)
 })
 
@@ -96,6 +99,7 @@ const armSound = (): void => void (soundArmed = soundUnlocked.value)
 const soundClick = (): void => void (soundArmed && toggleSound())
 const mining = ref(false)
 const distance = ref(false)
+const bindings = ref(false)
 // bouton cristal de l'en-tête : toujours la grande fenêtre (encart compact ouvert : il se ré-agrandit)
 function openMining(): void {
   settings.mining.compact = false
@@ -191,20 +195,8 @@ const TABS = [
             <path d="M6 9h12M9.5 9 12 21l2.5-12" />
           </svg>
         </button>
-        <!-- Comparateur de distances : une distance du jeu à côté de repères réels -->
-        <button type="button" class="test icon" :class="{ on: distance }" title="Distance scale" aria-label="Distance scale" @click="distance = true">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M2.5 13.5h19V20h-19zM7 13.5v3M12 13.5v4M17 13.5v3" />
-            <path d="M3 7h18M6 4 3 7l3 3M18 4l3 3-3 3" />
-          </svg>
-        </button>
-        <!-- Sessions enregistrées : analyse (panneau Sessions) -->
-        <button type="button" class="test icon" title="Sessions" aria-label="Sessions" @click="openSessions">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 6.5V19h18V8.5h-9.2L9.8 6.5Z" />
-          </svg>
-        </button>
-        <AppMenu />
+        <!-- Sessions, Bindings et Distance scale s'ouvrent depuis le menu -->
+        <AppMenu @bindings="bindings = true" @distance="distance = true" />
         <MobileConnect ref="mobile" />
       </div>
     </header>
@@ -213,6 +205,7 @@ const TABS = [
     <SessionsPanel />
     <MiningPanel v-if="mining" @close="mining = false" />
     <DistancePanel v-if="distance" @close="distance = false" />
+    <BindingsPanel v-if="bindings" @close="bindings = false" />
     <AlertOverlay />
     <MemoryBar v-if="!bare" />
 

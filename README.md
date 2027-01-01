@@ -100,7 +100,7 @@ Crash warnings take your ship into account: they compare your descent rate with 
 
 ## Every session tells a story
 
-Each time you play, SC Companion keeps a logbook. Open **Sessions** afterwards and you get an after-action report:
+Each time you play, SC Companion keeps a logbook. Open **Menu › Sessions** afterwards and you get an after-action report:
 
 - **Duration**, peak game RAM and peak Windows memory.
 - **K/D ratio**, overall and against players only.
@@ -145,9 +145,19 @@ Open `?mining` in the address on a tablet or phone and bookmark it: it opens str
 
 ---
 
+## Your bindings, on one page
+
+**Menu › Bindings** shows what every button does, mode by mode (flight, mining, on foot…), on a drawing of your controls: two **VKB Gladiator NXT EVO** sticks (the left one as an omni-throttle), or your **keyboard and mouse**. It reads the XML file the game exports from *Options › Keybindings › Control Profiles*.
+
+- **Edit**: click a button, pick an action, then export the XML and load it in the game. SC Companion never writes to the game's folder itself.
+- **Check** finds actions that fire together on the same button, and defaults you removed that the export would bring back.
+- **Print**: export a PDF or PNG cheat sheet, black on white, one page per mode.
+
+---
+
 ## How far is that, really?
 
-The ruler button at the top opens the **Distance scale**. Type a distance you see in the game (`500`, `3.5 Gm`, `50 million km`) and it lands on a ladder of real ones, from a football pitch to the nearest star: *500 km is about Paris to Bordeaux, 380 Mm is about Earth to the Moon*. It works without the game running, even offline.
+**Menu › Distance scale** compares distances. Type a distance you see in the game (`500`, `3.5 Gm`, `50 million km`) and it lands on a ladder of real ones, from a football pitch to the nearest star: *500 km is about Paris to Bordeaux, 380 Mm is about Earth to the Moon*. It works without the game running, even offline.
 
 ---
 
@@ -223,6 +233,7 @@ Building from source, project layout, release process and what the game's teleme
 - **Telemetry schema**: pioneering work by Sokren, [sc-telemetry-deck](https://github.com/Sokren/sc-telemetry-deck). SC Companion reads the schema from your own game install.
 - **Ship data**: names, speeds, rotation and fuel from the [Star Citizen Wiki API](https://api.star-citizen.wiki); acceleration in G measured in game by the [SPViewer](https://www.spviewer.eu) community.
 - **Crafting blueprints and mining locations**: recipes, materials, crafting times and where each material spawns, from the [Star Citizen Wiki API](https://api.star-citizen.wiki), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (Mining › Craft).
+- **List of game actions** (Bindings): Star Citizen's own control profile, as published by [hamlet2k/star-controls](https://github.com/hamlet2k/star-controls).
 - **Commodity prices**: [UEX Corp](https://uexcorp.space), community-reported sell prices (Mining › Market).
 - **Alert sounds** (`interface/public/sounds/`): red alert, "warning" by **Lyubomir Ikonomov** ([Freesound 787777](https://freesound.org/s/787777/)), free to use; amber alert, "Mechanical gas release alert" ([Mixkit](https://mixkit.co/)).
 - **Fonts**: Oxanium and Chakra Petch, SIL Open Font License 1.1.

@@ -1,4 +1,4 @@
-// Ouverture du panneau Sessions depuis n'importe où (bouton dossier de l'en-tête) : le panneau est monté une seule fois
+// Ouverture du panneau Sessions depuis n'importe où (menu de l'en-tête) : le panneau est monté une seule fois
 // (App.vue) et s'enregistre ici.
 let opener: (() => void) | null = null
 

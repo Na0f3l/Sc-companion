@@ -15,6 +15,7 @@
 //       /data/…      → données des vaisseaux et leur mise à jour (shipdata.ts)
 //       GET /ships/top/<class_name> → vue de dessus du vaisseau (FleetYards, téléchargée au 1er usage, shiptop.ts)
 //       /alert-sounds/<alerte> → GET, PUT, DELETE : sons d'alerte choisis par l'utilisateur (sounds.ts), index renvoyé en cfg.sounds
+//       /bindings[/<fichier>] → GET : fichiers de touches exportés par le jeu (bindings.ts)
 //       /uex/…       → prix de revente UEX Corp : instantané local, sa version, sa mise à jour (uex.ts)
 //       /craft/…     → blueprints de fabrication (Star Citizen Wiki) : instantané local, sa version, sa mise à jour (blueprints.ts)
 // WS    /ws          → { type: 'snapshot', data } à la connexion, puis { type: 'patch', set, del } à 5 Hz max
@@ -51,6 +52,7 @@ import { hasInterface, serveStatic } from './static.ts'
 import { checkLatest, serveData } from './shipdata.ts'
 import { serveShipTop } from './shiptop.ts'
 import { serveSounds } from './sounds.ts'
+import { serveBindings } from './bindings.ts'
 import { checkLatest as checkMarket, serveUex } from './uex.ts'
 import { checkLatest as checkBlueprints, serveCraft } from './blueprints.ts'
 
@@ -241,6 +243,7 @@ const server = http.createServer((req, res) => {
   if (serveData(req, res)) return // données vaisseaux (avant l'interface : la copie à jour est prioritaire)
   if (serveShipTop(req, res)) return // vue de dessus du vaisseau (module boucliers)
   if (serveSounds(req, res)) return // sons d'alerte choisis par l'utilisateur
+  if (serveBindings(req, res)) return // touches exportées par le jeu (fenêtre Bindings)
   if (serveStatic(req, res)) return // interface compilée
   res.writeHead(404).end()
 })
