@@ -1,7 +1,7 @@
 // Tests des fichiers de touches : `npm test` dans interface/.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { actionsOf, assign, boundOf, bySlot, detectSides, parseLayout, profileName, setDouble, unassign, writeLayout, type Catalog } from '../bindings.ts'
+import { actionsOf, assign, boundOf, bySlot, detectSides, parseLayout, profileName, renameProfile, setDouble, unassign, writeLayout, type Catalog } from '../bindings.ts'
 
 const XML = [
   '<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="Test">',
@@ -50,6 +50,15 @@ const at = (l: ReturnType<typeof parseLayout>, n: string, map = 'ship') => bound
 test('a file that is not modified is written back byte for byte', () => {
   assert.equal(writeLayout(parseLayout(XML)), XML)
   assert.equal(writeLayout(parseLayout(XML.replaceAll('\r\n', '\n'))), XML.replaceAll('\r\n', '\n'))
+})
+
+test('renaming the profile changes its two names and nothing else', () => {
+  const l = parseLayout(XML)
+  const out = writeLayout(renameProfile(l, ' Né$w "1" '))
+  assert.equal(out, XML.replace('profileName="Test"', 'profileName="Né_w _1_"').replace('label="Test"', 'label="Né_w _1_"'))
+  assert.equal(profileName(parseLayout(out)), 'Né_w _1_')
+  assert.equal(renameProfile(l, 'Test'), l)
+  assert.equal(renameProfile(l, '  '), l)
 })
 
 test('files that are not fully understood are refused', () => {

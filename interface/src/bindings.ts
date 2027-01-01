@@ -76,6 +76,20 @@ export function writeLayout({ head, maps, tail, eol }: Layout): string {
 /** Nom du profil, celui que le jeu affiche dans sa liste. */
 export const profileName = (l: Layout): string => attr(l.head.match(/<ActionMaps\s[^>]*>/)?.[0] ?? '', 'profileName')
 
+/** Caractères acceptés dans un nom de profil : sûrs dans le XML comme dans un nom de fichier. */
+export const cleanName = (s: string): string => s.replace(/[^\p{L}\p{N}_ .()-]/gu, '_').trim()
+/** Même fichier sous un autre nom de profil ; le jeu l'écrit à deux endroits. */
+export function renameProfile(l: Layout, name: string): Layout {
+  const clean = cleanName(name)
+  if (!clean || clean === cleanName(profileName(l))) return l
+  const set = (tag: string, attribute: string): string => {
+    const re = new RegExp(`(\\s${attribute}=")[^"]*"`)
+    return re.test(tag) ? tag.replace(re, (_, start: string) => `${start}${clean}"`) : tag.replace(/>$/, ` ${attribute}="${clean}">`)
+  }
+  const head = l.head.replace(/<ActionMaps\s[^>]*>/, (t) => set(t, 'profileName')).replace(/<CustomisationUIHeader\s[^>]*[^/]>/, (t) => set(t, 'label'))
+  return { ...l, head }
+}
+
 // ---- Manches ----
 export type Side = 'L' | 'R'
 export type Sides = Record<Side, number> // numéro de joystick (js1, js2) de chaque manche

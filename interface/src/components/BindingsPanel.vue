@@ -2,10 +2,10 @@
 // Fenêtre Bindings (menu de l'en-tête) : les touches des deux VKB, ou du clavier et de la souris, sur un plan, page par page. On ouvre un fichier
 // exporté par le jeu, on change les actions, on l'exporte.
 // Chargée à la première ouverture ; rien ne tourne quand elle est fermée.
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { backdropClick } from '@/backdrop'
 import { bySlot, isMouseAxis, profileName, slotKey, type Device, type Side } from '@/bindings'
-import { canUndo, catalog, conflicts, device, lost, mfdBackup, dirty, exportPdf, exportPng, exportXml, fileName, files, importFile, layout, message, openGameFile, printing, revert, sides, start, swapped, undo, unsaved } from '@/bindingsStore'
+import { canUndo, catalog, conflicts, device, lost, mfdBackup, dirty, exportName, exportPdf, exportPng, exportXml, fileFor, fileName, files, importFile, layout, message, openGameFile, printing, revert, sides, start, swapped, undo, unsaved } from '@/bindingsStore'
 import { BOARD_H, BOARD_W, readKeyboard } from '@/keyboard'
 import { BASE_PAGE, HEIGHT, PAGES, PANEL, STICKS, type Control, type Slot } from '@/vkb'
 import BindingsBoard from './BindingsBoard.vue'
@@ -72,6 +72,21 @@ function setDevice(to: Device): void {
 
 // menu Export : fermé par un choix, un clic ailleurs ou Échap
 const menu = ref(false)
+// XML : le nom du profil est demandé avant (gardé tel quel, le jeu listerait deux profils du même nom)
+const naming = ref(false)
+const newName = ref('')
+const nameInput = ref<HTMLInputElement>()
+const taken = computed(() => files.value.some((f) => f.name.toLowerCase() === fileFor(newName.value).toLowerCase()))
+function toggleMenu(): void {
+  menu.value = !menu.value
+  naming.value = false
+}
+async function askName(): Promise<void> {
+  newName.value = exportName.value
+  naming.value = true
+  await nextTick()
+  nameInput.value?.select()
+}
 const exportEl = ref<HTMLElement>()
 const deviceName = computed(() => DEVICES.find((d) => d.key === device.value)!.label)
 function choose(job: () => Promise<void>): void {
@@ -80,7 +95,7 @@ function choose(job: () => Promise<void>): void {
 }
 
 function onClick(e: MouseEvent): void {
-  if (!exportEl.value?.contains(e.target as Node)) menu.value = false
+  if (!exportEl.value || !e.composedPath().includes(exportEl.value)) menu.value = false // composedPath : le bouton XML a déjà laissé sa place au champ
   if (backdropClick(e, dlg.value)) dlg.value?.close()
 }
 // Échap ferme d'abord le volet
@@ -143,9 +158,14 @@ const listed = computed(() => files.value.some((f) => f.name === fileName.value)
           <button type="button" class="btn" :disabled="!canUndo" title="Ctrl+Z" @click="undo">Undo</button>
           <button type="button" class="btn" :disabled="!dirty" @click="revert">Revert</button>
           <div ref="exportEl" class="export">
-            <button type="button" class="btn main" :aria-expanded="menu" :disabled="!!printing" @click="menu = !menu">{{ printing ? 'Exporting…' : 'Export' }}<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg></button>
-            <div v-if="menu" class="choices">
-              <button type="button" @click="choose(exportXml)"><b>XML</b>Bindings file for the game</button>
+            <button type="button" class="btn main" :aria-expanded="menu" :disabled="!!printing" @click="toggleMenu">{{ printing ? 'Exporting…' : 'Export' }}<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg></button>
+            <form v-if="menu && naming" class="choices naming" @submit.prevent="choose(() => exportXml(newName))">
+              <label>Profile name<input ref="nameInput" v-model="newName" type="text" maxlength="40" required pattern=".*\S.*" spellcheck="false" autocomplete="off" /></label>
+              <p v-if="taken">Already in your game folder. Replace that file, or change the name to keep both.</p>
+              <button type="submit" class="btn main">Export XML</button>
+            </form>
+            <div v-else-if="menu" class="choices">
+              <button type="button" @click="askName"><b>XML</b>Bindings file for the game</button>
               <button type="button" @click="choose(exportPdf)"><b>PDF</b>{{ deviceName }}, to print: one page per tab</button>
               <button type="button" @click="choose(exportPng)"><b>PNG</b>{{ deviceName }}, to print: one image per tab</button>
             </div>
@@ -299,6 +319,44 @@ select {
     fill: none;
     stroke: currentcolor;
     stroke-width: 1.6;
+  }
+}
+
+.choices.naming {
+  gap: 10px;
+  width: 270px;
+  padding: 12px 14px;
+
+  label {
+    display: grid;
+    gap: 5px;
+    color: var(--bp-mid);
+    font: 500 12px var(--font-ui);
+  }
+
+  input {
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--bp-dim);
+    background: var(--bp-fill);
+    color: var(--text);
+    font: 500 14px var(--font-ui);
+
+    &:focus-visible {
+      outline: 2px solid var(--bp);
+    }
+  }
+
+  p {
+    margin: 0;
+    color: var(--amber);
+    font: 500 12px/1.4 var(--font-ui);
+  }
+
+  .btn {
+    justify-content: center;
+    padding: 0 12px;
+    border: 1px solid var(--bp);
   }
 }
 

@@ -2,7 +2,7 @@
 // Rien n'est écrit dans le dossier du jeu : Export demande où enregistrer. Les modifications sont gardées dans le
 // navigateur : fermer la fenêtre ou recharger la page ne les perd pas.
 import { computed, ref, shallowRef } from 'vue'
-import { detectSides, parseLayout, profileName, writeLayout, type Catalog, type Device, type Layout } from './bindings'
+import { cleanName, detectSides, parseLayout, profileName, renameProfile, writeLayout, type Catalog, type Device, type Layout } from './bindings'
 import { clearedIn, findIssues, lostRemovals, mfdOf, removeAll } from './bindingsCheck'
 import { comboName } from './keyboard'
 import { dataUrl } from './ships'
@@ -18,6 +18,7 @@ let online = false // le service répond
 export const layout = shallowRef<Layout | null>(null)
 export const device = ref<Device>('js') // manches, ou clavier et souris
 export const fileName = ref('')
+export const exportName = ref('') // nom du profil dans le XML exporté
 export const message = ref<{ text: string; bad?: boolean } | null>(null)
 export const swapped = ref(false) // manches inversés par l'utilisateur
 const saved = ref('') // contenu d'origine, pour savoir s'il y a des modifications
@@ -121,6 +122,7 @@ function open(name: string, xml: string): void {
   layout.value = l
   saved.value = writeLayout(l)
   fileName.value = name
+  exportName.value = profileName(l)
   exported.value = null
   undoStack.value = []
   swapped.value = false
@@ -245,17 +247,23 @@ function exportFailed(e: unknown): void {
   fail(null, 'Could not export there. Try another folder.')
 }
 
-export async function exportXml(): Promise<void> {
-  if (!layout.value) return
+/** Fichier proposé pour ce nom de profil : celui d'origine si le nom n'a pas changé, sinon nommé comme le jeu le ferait. */
+export const fileFor = (name: string): string =>
+  layout.value && cleanName(name) === cleanName(profileName(layout.value)) ? fileName.value : `layout_${cleanName(name).replace(/\s+/g, '_')}_exported.xml`
+
+export async function exportXml(name: string): Promise<void> {
+  if (!layout.value || !cleanName(name)) return
   const xml = writeLayout(layout.value)
+  const named = writeLayout(renameProfile(layout.value, name))
   const mfd = layout.value.maps.has('vehicle_mfd')
   const at = Date.now() - 2000 // marge : la date d'un fichier peut être arrondie
   try {
-    const file = await askFile(fileName.value, 'Star Citizen bindings', 'application/xml', '.xml')
-    await file.write(new Blob([xml], { type: 'application/xml' }))
+    const file = await askFile(fileFor(name), 'Star Citizen bindings', 'application/xml', '.xml')
+    await file.write(new Blob([named], { type: 'application/xml' }))
+    exportName.value = cleanName(name)
     exported.value = { xml, at }
     keepDraft()
-    message.value = { text: `Exported as ${file.name}. To use it, put it in the game's user\\client\\0\\controls\\mappings folder, then load it from Options › Keybindings › Control Profiles.${mfd ? ' Then check your MFD bindings: the game sometimes drops them when it loads a profile.' : ''}` }
+    message.value = { text: `Exported as ${file.name}, profile name: ${exportName.value}. To use it, put it in the game's user\\client\\0\\controls\\mappings folder, then load it from Options › Keybindings › Control Profiles.${mfd ? ' Then check your MFD bindings: the game sometimes drops them when it loads a profile.' : ''}` }
   } catch (e) {
     exportFailed(e)
   }
@@ -264,7 +272,7 @@ export async function exportXml(): Promise<void> {
 // ---- Feuilles à imprimer : l'appareil affiché, une feuille par onglet ----
 /** Export en cours : BindingsPrint est monté le temps de dessiner les feuilles, puis rend la main ici. */
 export const printing = shallowRef<{ done: (sheets: HTMLElement[]) => void } | null>(null)
-export const sheetName = computed(() => (layout.value && profileName(layout.value)) || fileName.value.replace(/^layout_|_exported|\.xml$/g, ''))
+export const sheetName = computed(() => exportName.value || fileName.value.replace(/^layout_|_exported|\.xml$/g, ''))
 
 async function withSheets(job: (sheets: HTMLElement[]) => Promise<void>): Promise<void> {
   try {

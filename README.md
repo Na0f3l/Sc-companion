@@ -149,7 +149,7 @@ Open `?mining` in the address on a tablet or phone and bookmark it: it opens str
 
 **Menu › Bindings** shows what every button does, mode by mode (flight, mining, on foot…), on a drawing of your controls: two **VKB Gladiator NXT EVO** sticks (the left one as an omni-throttle), or your **keyboard and mouse**. It reads the XML file the game exports from *Options › Keybindings › Control Profiles*.
 
-- **Edit**: click a button, pick an action, then export the XML and load it in the game. SC Companion never writes to the game's folder itself.
+- **Edit**: click a button, pick an action, then export the XML under the profile name you want and load it in the game. SC Companion never writes to the game's folder itself.
 - **Check** finds actions that fire together on the same button, and defaults you removed that the export would bring back.
 - **Print**: export a PDF or PNG cheat sheet, black on white, one page per mode.
 
